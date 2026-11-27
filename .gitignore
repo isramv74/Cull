@@ -1,0 +1,11 @@
+.DS_Store
+.superpowers/
+work/.venv/
+work/thumbs/
+work/output/
+work/not-chosen/
+work/features.json
+work/stacks.json
+work/picks.json
+work/review.html
+__pycache__/
