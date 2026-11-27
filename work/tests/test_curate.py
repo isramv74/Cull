@@ -44,3 +44,13 @@ def test_cluster_recovers_two_synthetic_groups():
     feats = [synthetic_feat("a") for _ in range(10)] + [synthetic_feat("b") for _ in range(10)]
     stacks = cluster(feats, threshold=0.3)
     assert len(stacks) == 2
+
+
+def test_score_prefers_sharper_well_exposed():
+    from curate import score_stack
+    feats = [
+        {"name": "sharp", "laplacian": 100.0, "brightness": 0.5, "saturation": 0.5},
+        {"name": "soft", "laplacian": 1.0, "brightness": 0.1, "saturation": 0.1},
+    ]
+    scores = dict(score_stack(feats))
+    assert scores["sharp"] > scores["soft"]

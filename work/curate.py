@@ -131,11 +131,43 @@ def cluster_cmd():
     print(f"stacks: {len(out)} ({solo} solo)")
 
 
+def score_stack(feats):
+    sharp = [f["laplacian"] for f in feats]
+    sat = [f["saturation"] for f in feats]
+    smin, smax = min(sharp), max(sharp)
+    satmin, satmax = min(sat), max(sat)
+    out = []
+    for f in feats:
+        sh = (f["laplacian"] - smin) / (smax - smin) if smax > smin else 1.0
+        exposure = 1 - min(1, abs(f["brightness"] - 0.5) * 2)
+        st = (f["saturation"] - satmin) / (satmax - satmin) if satmax > satmin else 1.0
+        out.append((f["name"], 0.5 * sh + 0.3 * exposure + 0.2 * st))
+    return out
+
+
+def rank_cmd():
+    import json
+    features = json.loads((WORK / "features.json").read_text())
+    stacks = json.loads((WORK / "stacks.json").read_text())
+    for stack in stacks:
+        feats = []
+        for name in stack["photos"]:
+            f = dict(features[name])
+            f["name"] = name
+            feats.append(f)
+        scores = dict(score_stack(feats))
+        best = max(feats, key=lambda f: (scores[f["name"]], f["laplacian"]))
+        stack["suggestion"] = best["name"]
+    (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
+    for stack in stacks:
+        print(f"stack {stack['id']}: {stack['suggestion']} ({len(stack['photos'])} photos)")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "cluster"])
+    ap.add_argument("cmd", choices=["thumbnails", "features", "cluster", "rank"])
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "cluster": cluster_cmd}[args.cmd]()
+    {"thumbnails": thumbnails, "features": features_cmd, "cluster": cluster_cmd, "rank": rank_cmd}[args.cmd]()
 
 
 if __name__ == "__main__":
