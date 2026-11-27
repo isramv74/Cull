@@ -163,11 +163,93 @@ def rank_cmd():
         print(f"stack {stack['id']}: {stack['suggestion']} ({len(stack['photos'])} photos)")
 
 
+HTML_HEAD = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Turkey Photo Review</title>
+<style>
+  body { background: #141414; color: #eee; font-family: -apple-system, sans-serif; margin: 0; padding: 20px; }
+  h1 { font-size: 1.4em; }
+  .bar { position: fixed; top: 12px; right: 12px; z-index: 10; }
+  button { background: #2d6a4f; color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; font-size: 1em; cursor: pointer; }
+  button:hover { background: #40916c; }
+  section { margin: 28px 0; padding: 16px; background: #1e1e1e; border-radius: 10px; }
+  h2 { font-size: 1.05em; margin: 0 0 12px; color: #ffd166; }
+  .grid { display: flex; flex-wrap: wrap; gap: 10px; }
+  .cell { position: relative; cursor: pointer; border-radius: 6px; overflow: hidden; border: 2px solid transparent; }
+  .cell img { width: 160px; height: 160px; object-fit: cover; display: block; }
+  .cell.suggest { border-color: #457b9d; }
+  .cell.picked { border-color: #ffd166; box-shadow: 0 0 0 3px #ffd166; }
+  .badge { position: absolute; top: 4px; left: 4px; background: #457b9d; color: #fff; font-size: 0.65em; padding: 2px 6px; border-radius: 4px; }
+  .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2d6a4f; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
+</style>
+</head>
+<body>
+<h1>Turkey Photobook — pick one per stack</h1>
+<p>Click a thumbnail to pick it. The suggested pick is marked <b>suggested</b>. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
+<div class="bar"><button id="copy">Copy picks JSON</button></div>
+<div id="toast">Copied!</div>
+"""
+
+HTML_FOOT = """<script>
+document.querySelectorAll('.cell').forEach(cell => {
+  cell.addEventListener('click', () => {
+    const section = cell.closest('section');
+    section.querySelectorAll('.cell').forEach(c => c.classList.remove('picked'));
+    cell.classList.add('picked');
+  });
+});
+document.getElementById('copy').addEventListener('click', () => {
+  const picks = {};
+  document.querySelectorAll('section[data-stack]').forEach(sec => {
+    const picked = sec.querySelector('.cell.picked img');
+    if (picked) picks[sec.dataset.stack] = picked.dataset.name;
+  });
+  navigator.clipboard.writeText(JSON.stringify(picks, null, 2)).then(() => {
+    const t = document.getElementById('toast');
+    t.style.opacity = 1;
+    setTimeout(() => t.style.opacity = 0, 1800);
+  });
+});
+</script>
+</body>
+</html>
+"""
+
+
+def review_cmd():
+    import json
+    from html import escape
+    stacks = json.loads((WORK / "stacks.json").read_text())
+    solo = [s for s in stacks if len(s["photos"]) == 1]
+    normal = [s for s in stacks if len(s["photos"]) > 1]
+
+    def section(stack):
+        cells = []
+        for name in stack["photos"]:
+            suggest = " suggest" if name == stack["suggestion"] else ""
+            badge = '<span class="badge">suggested</span>' if name == stack["suggestion"] else ""
+            cells.append(f'<div class="cell{suggest}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">{badge}<div class="name">{escape(name)}</div></div>')
+        return f'<section data-stack="{stack["id"]}"><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])})</h2><div class="grid">{"".join(cells)}</div></section>'
+
+    body = []
+    for stack in normal:
+        body.append(section(stack))
+    if solo:
+        body.append('<h2 style="color:#aaa">Solo (no similar photos)</h2>')
+        for stack in solo:
+            body.append(section(stack))
+    (WORK / "review.html").write_text(HTML_HEAD + "\n".join(body) + HTML_FOOT)
+    print(f"review: {len(stacks)} stacks ({len(normal)} normal, {len(solo)} solo)")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "cluster", "rank"])
+    ap.add_argument("cmd", choices=["thumbnails", "features", "cluster", "rank", "review"])
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "cluster": cluster_cmd, "rank": rank_cmd}[args.cmd]()
+    {"thumbnails": thumbnails, "features": features_cmd, "cluster": cluster_cmd, "rank": rank_cmd, "review": review_cmd}[args.cmd]()
 
 
 if __name__ == "__main__":
