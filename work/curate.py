@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Turkey photobook curation pipeline."""
 import argparse
+import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from sklearn.cluster import AgglomerativeClustering
+
+import pillow_heif
+pillow_heif.register_heif_opener()
 
 SRC = Path("/Users/israel/Downloads/ToDevelop-master")
 WORK = Path(__file__).parent
@@ -76,30 +80,36 @@ def features_for(img):
     }
 
 
-def _cosine(a, b):
-    den = np.linalg.norm(a) * np.linalg.norm(b)
-    return float(np.dot(a, b) / den) if den else 0.0
+def haversine_m(lat1, lon1, lat2, lon2):
+    r = 6371000.0
+    phi1, phi2 = np.radians(lat1), np.radians(lat2)
+    dphi = np.radians(lat2 - lat1)
+    dl = np.radians(lon2 - lon1)
+    a = np.sin(dphi / 2) ** 2 + np.cos(phi1) * np.cos(phi2) * np.sin(dl / 2) ** 2
+    return float(2 * r * np.arcsin(np.sqrt(a)))
 
 
-def cluster(features, threshold=0.35):
-    n = len(features)
-    hists = np.array([f["hist"] for f in features], dtype=float)
-    norms = np.linalg.norm(hists, axis=1)
-    sim = (hists @ hists.T) / np.outer(norms, norms)
-    dist = np.zeros((n, n))
-    for i in range(n):
-        for j in range(i + 1, n):
-            d = 0.6 * hash_distance(features[i]["hash"], features[j]["hash"]) \
-                + 0.4 * (1.0 - sim[i, j])
-            dist[i, j] = dist[j, i] = d
-    labels = AgglomerativeClustering(
-        n_clusters=None, distance_threshold=threshold,
-        linkage="average", metric="precomputed",
-    ).fit_predict(dist)
-    stacks = {}
-    for i, lab in enumerate(labels):
-        stacks.setdefault(int(lab), []).append(features[i])
-    return [{"id": int(k), "photos": v} for k, v in stacks.items()]
+def episode_stacks(items, gap_minutes=15, radius_m=100):
+    """items: [(name, dt, lat, lon)] sorted by time."""
+    stacks = []
+    current = []
+    for name, dt, lat, lon in items:
+        if current:
+            start_name, start_dt, start_lat, start_lon = current[0]
+            gap_ok = (dt - current[-1][1]).total_seconds() <= gap_minutes * 60
+            if lat is not None and start_lat is not None:
+                dist_ok = haversine_m(start_lat, start_lon, lat, lon) <= radius_m
+            else:
+                dist_ok = True
+            if gap_ok and dist_ok:
+                current.append((name, dt, lat, lon))
+                continue
+        if current:
+            stacks.append(current)
+        current = [(name, dt, lat, lon)]
+    if current:
+        stacks.append(current)
+    return stacks
 
 
 def features_cmd():
@@ -112,20 +122,48 @@ def features_cmd():
     print(f"features: {len(out)}")
 
 
-def cluster_cmd():
+def _gps(p):
+    try:
+        img = Image.open(p)
+        exif = img.getexif()
+        ifd = exif.get_ifd(0x8825)
+        if not ifd:
+            return None, None
+        lat_d, lat_m, lat_s = ifd[2]
+        lon_d, lon_m, lon_s = ifd[4]
+        lat = float(lat_d) + float(lat_m) / 60 + float(lat_s) / 3600
+        lon = float(lon_d) + float(lon_m) / 60 + float(lon_s) / 3600
+        if ifd.get(1) == "S":
+            lat = -lat
+        if ifd.get(3) == "W":
+            lon = -lon
+        return lat, lon
+    except Exception:
+        return None, None
+
+
+def _creation(p):
+    out = subprocess.run(["sips", "-g", "creation", str(p)], capture_output=True, text=True).stdout
+    m = re.search(r"creation:\s*(\d{4}:\d{2}:\d{2}) (\d{2}:\d{2}:\d{2})", out)
+    return datetime.strptime(m.group(1) + " " + m.group(2), "%Y:%m:%d %H:%M:%S") if m else None
+
+
+def episodes_cmd():
     import json
-    features = json.loads((WORK / "features.json").read_text())
-    names = list(features)
-    feats = []
-    for name in names:
-        f = dict(features[name])
-        f["hist"] = np.array(f["hist"])
-        f["name"] = name
-        feats.append(f)
-    stacks = cluster(feats, threshold=0.35)
+    photos = find_photos()
+    items = []
+    for p in photos:
+        dt = _creation(p)
+        if dt is None:
+            print(f"skip (no creation): {p.name}")
+            continue
+        lat, lon = _gps(p)
+        items.append((p.stem, dt, lat, lon))
+    items.sort(key=lambda x: x[1])
+    stacks = episode_stacks(items, gap_minutes=15, radius_m=100)
     out = []
     for i, stack in enumerate(stacks):
-        out.append({"id": i, "label": "", "photos": [f["name"] for f in stack["photos"]], "suggestion": None})
+        out.append({"id": i, "label": "", "photos": [n for n, _, _, _ in stack], "suggestion": None})
     (WORK / "stacks.json").write_text(json.dumps(out, indent=2))
     solo = sum(1 for s in out if len(s["photos"]) == 1)
     print(f"stacks: {len(out)} ({solo} solo)")
@@ -247,9 +285,9 @@ def review_cmd():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "cluster", "rank", "review"])
+    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review"])
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "cluster": cluster_cmd, "rank": rank_cmd, "review": review_cmd}[args.cmd]()
+    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd}[args.cmd]()
 
 
 if __name__ == "__main__":

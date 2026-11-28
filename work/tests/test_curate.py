@@ -1,4 +1,5 @@
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -7,7 +8,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from curate import dhash, hash_distance, cluster
+from curate import dhash, hash_distance
 
 
 def test_dhash_identical_images_distance_zero():
@@ -28,22 +29,38 @@ def test_dhash_different_images_distance_positive():
     assert hash_distance(dhash(a), dhash(b)) > 0
 
 
-def synthetic_feat(group):
-    if group == "a":
-        hash_ = 0b1010_0101_1010_0101_1010_0101_1010_0101_1010_0101_1010_0101_1010_0101_1010_0101
-        hist = [0.5, 0.5] + [0.0] * 34
-    else:
-        hash_ = 0b0101_1010_0101_1010_0101_1010_0101_1010_0101_1010_0101_1010_0101_1010_0101_1010
-        hist = [0.0] * 34 + [0.5, 0.5]
-    hist = np.array(hist, dtype=float)
-    hist = hist / hist.sum()
-    return {"hash": hash_, "hist": hist}
-
-
-def test_cluster_recovers_two_synthetic_groups():
-    feats = [synthetic_feat("a") for _ in range(10)] + [synthetic_feat("b") for _ in range(10)]
-    stacks = cluster(feats, threshold=0.3)
+def test_episodes_splits_on_time_gap():
+    from curate import episode_stacks
+    t0 = datetime(2026, 10, 19, 10, 0)
+    items = [
+        ("a", t0, 38.0, 34.0),
+        ("b", t0 + timedelta(minutes=5), 38.0, 34.0),
+        ("c", t0 + timedelta(hours=2), 38.0, 34.0),
+    ]
+    stacks = episode_stacks(items, gap_minutes=15, radius_m=100)
     assert len(stacks) == 2
+
+
+def test_episodes_splits_on_distance():
+    from curate import episode_stacks
+    t0 = datetime(2026, 10, 19, 10, 0)
+    items = [
+        ("a", t0, 38.0, 34.0),
+        ("b", t0 + timedelta(minutes=5), 41.0, 28.0),
+    ]
+    stacks = episode_stacks(items, gap_minutes=15, radius_m=100)
+    assert len(stacks) == 2
+
+
+def test_episodes_time_only_when_no_gps():
+    from curate import episode_stacks
+    t0 = datetime(2026, 10, 19, 10, 0)
+    items = [
+        ("a", t0, None, None),
+        ("b", t0 + timedelta(minutes=5), None, None),
+    ]
+    stacks = episode_stacks(items, gap_minutes=15, radius_m=100)
+    assert len(stacks) == 1
 
 
 def test_score_prefers_sharper_well_exposed():
