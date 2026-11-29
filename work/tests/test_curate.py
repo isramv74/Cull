@@ -71,3 +71,23 @@ def test_score_prefers_sharper_well_exposed():
     ]
     scores = dict(score_stack(feats))
     assert scores["sharp"] > scores["soft"]
+
+
+def test_posing_split_removes_posing_photos(tmp_path, monkeypatch):
+    import json
+    import curate
+
+    monkeypatch.setattr(curate, "WORK", tmp_path)
+    (tmp_path / "posing.json").write_text(json.dumps(["a", "b"]))
+    (tmp_path / "stacks.json").write_text(json.dumps([
+        {"id": 0, "label": "x", "photos": ["a", "c"], "suggestion": None},
+        {"id": 1, "label": "y", "photos": ["b"], "suggestion": None},
+    ]))
+    curate.posing_cmd()
+    stacks = json.loads((tmp_path / "stacks.json").read_text())
+    labels = {s["label"] for s in stacks}
+    assert "posing" in labels
+    pos = next(s for s in stacks if s["label"] == "posing")
+    assert sorted(pos["photos"]) == ["a", "b"]
+    assert "y" not in labels  # emptied stack dropped
+    assert stacks[0]["photos"] == ["c"]
