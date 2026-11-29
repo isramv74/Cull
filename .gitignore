@@ -9,3 +9,5 @@ work/stacks.json
 work/picks.json
 work/review.html
 __pycache__/
+
+work/yolov8n.pt
