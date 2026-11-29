@@ -283,11 +283,31 @@ def review_cmd():
     print(f"review: {len(stacks)} stacks ({len(normal)} normal, {len(solo)} solo)")
 
 
+def posing_cmd():
+    import json
+    posing = set(json.loads((WORK / "posing.json").read_text()))
+    stacks = json.loads((WORK / "stacks.json").read_text())
+    new_stacks = []
+    for stack in stacks:
+        kept = [n for n in stack["photos"] if n not in posing]
+        if kept:
+            stack["photos"] = kept
+            new_stacks.append(stack)
+    new_stacks.sort(key=lambda st: st["id"])
+    for i, st in enumerate(new_stacks):
+        st["id"] = i
+    posing_photos = sorted(posing)
+    pos_stack = {"id": len(new_stacks), "label": "posing", "photos": posing_photos, "suggestion": None}
+    new_stacks.append(pos_stack)
+    (WORK / "stacks.json").write_text(json.dumps(new_stacks, indent=2))
+    print(f"stacks: {len(new_stacks)} (posing stack: {len(posing_photos)} photos)")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review"])
+    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing"])
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd}[args.cmd]()
+    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd}[args.cmd]()
 
 
 if __name__ == "__main__":
