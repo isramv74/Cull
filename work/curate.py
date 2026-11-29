@@ -226,7 +226,7 @@ HTML_HEAD = """<!DOCTYPE html>
 </head>
 <body>
 <h1>Turkey Photobook — pick one per stack</h1>
-<p>Click a thumbnail to pick it. The suggested pick is marked <b>suggested</b>. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
+<p>Click thumbnails to pick them (multi-select per stack — pick more than one if a stack is off). The suggested pick is marked <b>suggested</b>. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
 <div class="bar"><button id="copy">Copy picks JSON</button></div>
 <div id="toast">Copied!</div>
 """
@@ -234,16 +234,14 @@ HTML_HEAD = """<!DOCTYPE html>
 HTML_FOOT = """<script>
 document.querySelectorAll('.cell').forEach(cell => {
   cell.addEventListener('click', () => {
-    const section = cell.closest('section');
-    section.querySelectorAll('.cell').forEach(c => c.classList.remove('picked'));
-    cell.classList.add('picked');
+    cell.classList.toggle('picked');
   });
 });
 document.getElementById('copy').addEventListener('click', () => {
   const picks = {};
   document.querySelectorAll('section[data-stack]').forEach(sec => {
-    const picked = sec.querySelector('.cell.picked img');
-    if (picked) picks[sec.dataset.stack] = picked.dataset.name;
+    const names = [...sec.querySelectorAll('.cell.picked img')].map(img => img.dataset.name);
+    if (names.length) picks[sec.dataset.stack] = names;
   });
   navigator.clipboard.writeText(JSON.stringify(picks, null, 2)).then(() => {
     const t = document.getElementById('toast');
@@ -285,22 +283,40 @@ def review_cmd():
 
 def posing_cmd():
     import json
+    from collections import Counter
     posing = set(json.loads((WORK / "posing.json").read_text()))
     stacks = json.loads((WORK / "stacks.json").read_text())
+    paths = {p.stem: p for p in find_photos()}
+
     new_stacks = []
+    posing_items = []  # (name, dt, lat, lon, original_label)
     for stack in stacks:
-        kept = [n for n in stack["photos"] if n not in posing]
+        kept = []
+        for name in stack["photos"]:
+            if name in posing:
+                p = paths[name]
+                dt = _creation(p)
+                lat, lon = _gps(p)
+                posing_items.append((name, dt, lat, lon, stack["label"]))
+            else:
+                kept.append(name)
         if kept:
-            stack["photos"] = kept
-            new_stacks.append(stack)
-    new_stacks.sort(key=lambda st: st["id"])
+            new_stacks.append({"id": 0, "label": stack["label"], "photos": kept, "suggestion": None})
+
+    posing_items.sort(key=lambda x: x[1])
+    eps = episode_stacks([(n, dt, lat, lon) for n, dt, lat, lon, _ in posing_items],
+                        gap_minutes=15, radius_m=100)
+    for eps_photos in eps:
+        names = [n for n, _, _, _ in eps_photos]
+        orig = [next(o for n, _, _, _, o in posing_items if n == name) for name in names]
+        label = Counter(orig).most_common(1)[0][0] + "-posing"
+        new_stacks.append({"id": 0, "label": label, "photos": names, "suggestion": None})
+
     for i, st in enumerate(new_stacks):
         st["id"] = i
-    posing_photos = sorted(posing)
-    pos_stack = {"id": len(new_stacks), "label": "posing", "photos": posing_photos, "suggestion": None}
-    new_stacks.append(pos_stack)
     (WORK / "stacks.json").write_text(json.dumps(new_stacks, indent=2))
-    print(f"stacks: {len(new_stacks)} (posing stack: {len(posing_photos)} photos)")
+    posing_n = sum(len(s["photos"]) for s in new_stacks if s["label"].endswith("-posing"))
+    print(f"stacks: {len(new_stacks)} ({posing_n} posing photos in {sum(1 for s in new_stacks if s['label'].endswith('-posing'))} posing stacks)")
 
 
 def main():

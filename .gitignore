@@ -11,3 +11,4 @@ work/review.html
 __pycache__/
 
 work/yolov8n.pt
+work/tmp/
