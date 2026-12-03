@@ -227,7 +227,13 @@ HTML_HEAD = """<!DOCTYPE html>
 <body>
 <h1>Turkey Photobook — pick one per stack</h1>
 <p>Click thumbnails to pick them (multi-select per stack — pick more than one if a stack is off). The suggested pick is marked <b>suggested</b>. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
-<div class="bar"><button id="copy">Copy picks JSON</button></div>
+<div class="bar"><select id="sort" style="margin-right:8px;padding:9px;font-size:1em">
+  <option value="time:asc">Chronological (first photo)</option>
+  <option value="count:desc">Most photos first</option>
+  <option value="label:asc">Label A–Z</option>
+  <option value="sharp:desc">Sharpest suggestion first</option>
+  <option value="sharp:asc">Softest suggestion first</option>
+</select><button id="copy">Copy picks JSON</button></div>
 <div id="toast">Copied!</div>
 """
 
@@ -239,6 +245,19 @@ document.querySelectorAll('.cell').forEach(cell => {
       return;
     }
     cell.classList.toggle('picked');
+  });
+});
+document.getElementById('sort').addEventListener('change', e => {
+  const [key, dir] = e.target.value.split(':');
+  ['normal', 'solo'].forEach(id => {
+    const box = document.getElementById(id);
+    const secs = [...box.children];
+    secs.sort((a, b) => {
+      const x = a.dataset[key], y = b.dataset[key];
+      const c = key === 'count' || key === 'sharp' ? Number(x) - Number(y) : String(x).localeCompare(String(y));
+      return dir === 'desc' ? -c : c;
+    });
+    secs.forEach(s => box.appendChild(s));
   });
 });
 document.getElementById('copy').addEventListener('click', () => {
@@ -262,9 +281,22 @@ document.getElementById('copy').addEventListener('click', () => {
 def review_cmd():
     import json
     from html import escape
+    from concurrent.futures import ThreadPoolExecutor
     stacks = json.loads((WORK / "stacks.json").read_text())
+    features = json.loads((WORK / "features.json").read_text())
+    paths = {p.stem: p for p in find_photos()}
+    names = sorted({n for s in stacks for n in s["photos"]})
+    with ThreadPoolExecutor(max_workers=8) as ex:  # one sips call per photo; cached nowhere, ~1 min
+        times = dict(zip(names, ex.map(lambda n: _creation(paths[n]), names)))
+
+    def stack_time(stack):
+        ts = [times[n] for n in stack["photos"] if times[n]]
+        return min(ts).isoformat() if ts else "9999"
+
     solo = [s for s in stacks if len(s["photos"]) == 1]
     normal = [s for s in stacks if len(s["photos"]) > 1]
+    for group in (normal, solo):
+        group.sort(key=stack_time)  # initial order matches the page's default sort
 
     def section(stack):
         cells = []
@@ -272,17 +304,19 @@ def review_cmd():
             suggest = " suggest" if name == stack["suggestion"] else ""
             badge = '<span class="badge">suggested</span>' if name == stack["suggestion"] else ""
             cells.append(f'<div class="cell{suggest}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">{badge}<div class="name">{escape(name)}</div></div>')
-        return f'<section data-stack="{stack["id"]}"><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])})</h2><div class="grid">{"".join(cells)}</div></section>'
+        sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
+        data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
+                f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}"')
+        return f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])})</h2><div class="grid">{"".join(cells)}</div></section>'
 
-    body = []
-    for stack in normal:
-        body.append(section(stack))
+    body = ['<div id="normal">', *(section(s) for s in normal), '</div>']
     if solo:
         body.append('<h2 style="color:#aaa">Solo (no similar photos)</h2>')
-        for stack in solo:
-            body.append(section(stack))
+        body.append('<div id="solo">')
+        body.extend(section(s) for s in solo)
+        body.append('</div>')
     (WORK / "review.html").write_text(HTML_HEAD + "\n".join(body) + HTML_FOOT)
-    print(f"review: {len(stacks)} stacks ({len(normal)} normal, {len(solo)} solo)")
+    print(f"review: {len(stacks)} stacks ({len(normal)} normal, {len(solo)} solo), sorted chronologically")
 
 
 def posing_cmd():
