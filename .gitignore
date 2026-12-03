@@ -14,3 +14,6 @@ work/yolov8n.pt
 work/tmp/
 work/selected/
 work/analysis/
+work/faces.json
+work/times.json
+work/gps.json

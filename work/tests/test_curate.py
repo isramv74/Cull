@@ -111,6 +111,19 @@ def test_bursts_groups_close_similar_shots_only():
     assert find_bursts(items) == [["a", "b"], ["d", "e", "f"]]
 
 
+def test_fill_places_inherits_from_neighbours_in_time():
+    from curate import fill_places
+    assert fill_places([None, "A", None, "B", None]) == ["A", "A", "A", "B", "B"]
+    assert fill_places([None, None]) == [None, None]
+
+
+def test_slug_is_ascii_and_dashed():
+    from curate import slug
+    assert slug("Göreme") == "goreme"
+    assert slug("Eminoenue") == "eminoenue"
+    assert slug("Sao Paulo") == "sao-paulo"
+
+
 def test_smile_level_no_smile_is_one():
     from curate import smile_level
     import numpy as np

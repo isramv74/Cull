@@ -32,7 +32,11 @@ One file, subcommands, all paths relative to `work/`:
 | `episodes` | Clusters photos into scene stacks (see below). Writes `work/stacks.json`. Deterministic. |
 | `rank` | Per stack, normalizes laplacian / exposure / saturation and writes the best-ranked photo as `suggestion`. Score = 0.5·sharpness + 0.3·exposure + 0.2·saturation. |
 | `posing` | Splits YOLO-detected, vision-verified posing photos out of place stacks into place-level sub-stacks (`<place>-posing`). Reads `work/posing.json`. |
+| `faces` | Haar face detection on 1024px copies in `work/analysis/`. Photos with a central face (in the middle 60% horizontally, ≥5% of width) get a 🥹 1–5 rating from the largest central face's smile. Writes `work/faces.json`. Haar smile is weak: the level grades detector confidence, not real emotion. |
+| `bursts` | Moves bursts of central-subject shots (≤3 s apart, dHash distance ≤0.25) out of their stacks into `<scene>-burst` stacks. Skips posing and burst stacks, so re-runs are safe. Renumbers stack ids. |
+| `name` | Labels each stack `<place>-<scene>`. Place = nearest populated place from GPS (offline GeoNames data via `reverse_geocoder`; nothing leaves the machine). Stacks without GPS take the nearest place in time. Caches GPS in `work/gps.json`. |
 | `review` | Generates the static HTML review page (see below). |
+| `serve` | Localhost helper for the review page: double-click opens originals, copy-selected writes thumbnails to `work/selected/`. |
 | `export` | Reads `work/picks.json`, validates it against `stacks.json` (fails loudly on unknown stack/photo or duplicate pick), converts each pick to `work/output/<num>-<label>.jpg` (ARW/HEIC via `sips`, JPG copied as-is), and copies every unpicked original to `work/not-chosen/`. Regenerates both dirs each run. |
 
 ## How stacks are built (the core)
@@ -75,9 +79,11 @@ Stacks are labeled with a scene word (`mosque`, `rocks`, `cafe`, `balloon`, …)
 ## Current state
 
 - **265 stacks** → after posing split: **306 stacks** (252 non-posing + 54 posing). 279 posing photos in 54 sub-stacks. 69 solo stacks. 1,942 photos accounted for.
-- **306 stacks** in `work/review.html`; suggestions assigned for all; labels applied.
+- **332 stacks** after bursts (306 + 27 `<scene>-burst` stacks, 74 photos). Every stack is labeled `<place>-<scene>` (e.g. `eminoenue-mosque`, `goereme-balloon`, `urgub-rocks-burst`). Suggestions assigned for all. Stack ids were renumbered by `bursts`, so run structural steps before making picks.
+- **Known issue:** some source photos are stored sideways with no EXIF orientation tag. The analysis copies, and possibly the thumbnails, show them rotated, and Haar misses rotated faces. Not fixed yet.
 - **Export:** built (Task 5). Output named `<num>-<label>.jpg`, `<num>` starts at 1000 and increments per pick. Not-chosen originals are copied, not moved. Runs after `work/picks.json` is pasted in.
-- **Tests:** 11 (dHash, episodes, scoring, posing split, export validation and output).
+- **Tests:** 15 (dHash, episodes, scoring, posing split, export validation and output, bursts, smile level, place fill, slugs).
+- **Environment:** venv now has `opencv-python-headless<5` (the 5.x build lacks the face detector) and `reverse_geocoder`. Face cascades are in `work/models/` (committed, BSD licence).
 
 ## File map
 

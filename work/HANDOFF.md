@@ -16,10 +16,17 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 
 **Done (Task 5)**
 - `validate_picks` + `export` in `work/curate.py`. Export writes `work/output/<num>-<label>.jpg` (`<num>` from 1000, one per pick; ARW/HEIC via sips, JPG copied) and copies every unpicked original to `work/not-chosen/`. Both dirs regenerate on each run.
-- 11 tests passing (`work/tests/test_curate.py`).
+- 15 tests passing (`work/tests/test_curate.py`).
+
+**Done since (2026-12-02)**
+- `faces`: 🥹 1–5 on the 553 photos with a central subject (Haar smile, weak; see README).
+- `bursts`: 27 `<scene>-burst` stacks (74 photos). Stack ids renumbered to 332 stacks.
+- `name`: stacks labeled `<place>-<scene>` from offline GPS lookup (`reverse_geocoder`; 303 of 332 stacks have GPS, the rest inherit from neighbours in time).
+- Review page: select all / clear / clear all, copy selected thumbnails, sharpness ✨ 1–5.
 
 **Not done**
 - **User's picks** — `work/picks.json` does not exist yet. Export has not been run on real data.
+- **Sideways photos:** some source photos have no EXIF orientation tag and show rotated; Haar misses those faces. Needs a look at the source metadata before fixing.
 
 ## How to resume
 

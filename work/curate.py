@@ -567,6 +567,58 @@ def bursts_cmd():
     rank_cmd()  # suggestions for changed stacks
 
 
+def fill_places(places):
+    """Stacks with no GPS inherit the nearest place in time: forward fill, then backward for leading gaps."""
+    out = list(places)
+    last = None
+    for i, p in enumerate(out):
+        if p: last = p
+        elif last: out[i] = last
+    nxt = None
+    for i in range(len(out) - 1, -1, -1):
+        if out[i]: nxt = out[i]
+        elif nxt: out[i] = nxt
+    return out
+
+
+def slug(text):
+    import unicodedata
+    ascii_ = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_).strip("-")
+
+
+def name_cmd():
+    """Labels stacks '<place>-<scene>'. Place = nearest populated place (offline GeoNames data, nothing sent anywhere)."""
+    import json
+    import reverse_geocoder as rg
+    stacks = json.loads((WORK / "stacks.json").read_text())
+    paths = {p.stem: p for p in find_photos()}
+    names = sorted({n for s in stacks for n in s["photos"]})
+    times = capture_times(names, paths)
+    gps_file = WORK / "gps.json"
+    gps = json.loads(gps_file.read_text()) if gps_file.exists() else {}
+    missing = [n for n in names if n not in gps]
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for n, (lat, lon) in zip(missing, ex.map(lambda n: _gps(paths[n]), missing)):
+            gps[n] = [lat, lon] if lat is not None else None
+    gps_file.write_text(json.dumps(gps))
+
+    def stack_time(s):
+        ts = [times[n] for n in s["photos"] if times[n]]
+        return min(ts) if ts else datetime.max
+    order = sorted(stacks, key=stack_time)
+    coords = [next((gps[n] for n in s["photos"] if gps.get(n)), None) for s in order]
+    hits = iter(rg.search([tuple(c) for c in coords if c], mode=1))
+    raw = [next(hits)["name"] if c else None for c in coords]
+    for s, place in zip(order, fill_places(raw)):
+        s["scene"] = s.get("scene", s["label"])
+        s["place"] = place
+        s["label"] = "-".join(x for x in (slug(place or ""), s["scene"]) if x)
+    (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
+    print(f"name: {sum(1 for p in raw if p)} of {len(stacks)} stacks have GPS; "
+          f"{len({s['place'] for s in stacks if s['place']})} places")
+
+
 def serve_cmd(port=8765):
     """Localhost only: serves work/, opens an original in the default app (GET /open?stem=...),
     and copies selected thumbnails into work/selected/ (POST /copy-selected)."""
@@ -622,9 +674,9 @@ def serve_cmd(port=8765):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing", "faces", "bursts", "export", "serve"])
+    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing", "faces", "bursts", "name", "export", "serve"])
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd, "bursts": bursts_cmd, "export": export_cmd, "serve": serve_cmd}[args.cmd]()
+    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd, "bursts": bursts_cmd, "name": name_cmd, "export": export_cmd, "serve": serve_cmd}[args.cmd]()
 
 
 if __name__ == "__main__":
