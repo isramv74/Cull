@@ -224,6 +224,7 @@ HTML_HEAD = """<!DOCTYPE html>
   .clr { background: #6c757d; }
   .clr:hover { background: #868e96; }
   .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
+  .face { position: absolute; top: 28px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; }
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2d6a4f; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
 </style>
@@ -315,10 +316,10 @@ def review_cmd():
     from concurrent.futures import ThreadPoolExecutor
     stacks = json.loads((WORK / "stacks.json").read_text())
     features = json.loads((WORK / "features.json").read_text())
+    faces = json.loads((WORK / "faces.json").read_text()) if (WORK / "faces.json").exists() else {}
     paths = {p.stem: p for p in find_photos()}
     names = sorted({n for s in stacks for n in s["photos"]})
-    with ThreadPoolExecutor(max_workers=8) as ex:  # one sips call per photo; cached nowhere, ~1 min
-        times = dict(zip(names, ex.map(lambda n: _creation(paths[n]), names)))
+    times = capture_times(names, paths)
 
     def stack_time(stack):
         ts = [times[n] for n in stack["photos"] if times[n]]
@@ -340,6 +341,9 @@ def review_cmd():
             badge = '<span class="badge">suggested</span>' if name == stack["suggestion"] else ""
             lvl = sharp_level[name]
             stars = f'<span class="stars" title="sharpness {lvl}/5">{"✨" * lvl}</span>'
+            face = faces.get(name, {})
+            if face.get("central"):  # 🥹 only for photos with a central subject
+                stars += f'<span class="face" title="expression {face["expr"]}/5 ({face["faces"]} central face)">🥹{face["expr"]}</span>'
             cells.append(f'<div class="cell{suggest}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">{badge}{stars}<div class="name">{escape(name)}</div></div>')
         sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
@@ -448,6 +452,121 @@ def export_cmd():
     print(f"export: {len(picked)} exported to work/output, {not_chosen} copied to work/not-chosen, {len(paths)} total")
 
 
+ANALYSIS = WORK / "analysis"  # 1024px copies for face detection (thumbnails are too small)
+MODELS = WORK / "models"      # OpenCV Haar cascades (BSD licence)
+
+
+SMILE_LEVELS = ((5, 22), (4, 15), (3, 10), (2, 5))  # (level, Haar minNeighbors): stricter match = bigger smile
+
+
+def smile_level(mouth_roi, fw, smile):
+    """1 = no smile found; 5 = strong smile. Haar smile is weak: this grades detector confidence, not emotion."""
+    for level, min_neighbors in SMILE_LEVELS:
+        if len(smile.detectMultiScale(mouth_roi, 1.7, min_neighbors, minSize=(max(12, fw // 4),) * 2)):
+            return level
+    return 1
+
+
+def analysis_images():
+    ANALYSIS.mkdir(exist_ok=True)
+    todo = [p for p in find_photos() if not (ANALYSIS / (p.stem + ".jpg")).exists()]
+
+    def one(src):  # sips -Z: longest edge to 1024, aspect kept
+        subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "1024", str(src),
+                        "--out", str(ANALYSIS / (src.stem + ".jpg"))], check=True, capture_output=True)
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        list(ex.map(one, todo))
+
+
+def faces_cmd():
+    import json
+    import cv2
+    analysis_images()
+    load = lambda f: cv2.CascadeClassifier(str(MODELS / f))
+    face, smile = load("haarcascade_frontalface_default.xml"), load("haarcascade_smile.xml")
+    out = {}
+    for img in sorted(ANALYSIS.glob("*.jpg")):
+        gray = cv2.equalizeHist(cv2.imread(str(img), cv2.IMREAD_GRAYSCALE))
+        h, w = gray.shape
+        central = []
+        for x, y, fw, fh in face.detectMultiScale(gray, 1.1, 5, minSize=(int(w * 0.04),) * 2):
+            cx, cy = (x + fw / 2) / w, (y + fh / 2) / h
+            if 0.2 <= cx <= 0.8 and 0.15 <= cy <= 0.85 and fw / w >= 0.05:  # central and large enough
+                central.append((fw, x, y, fh))
+        # expression comes from the largest central face (the main subject)
+        expr = 0
+        if central:
+            fw, x, y, fh = max(central)
+            expr = smile_level(gray[y + fh // 2:y + fh, x:x + fw], fw, smile)
+        out[img.stem] = {"central": bool(central), "faces": len(central), "expr": expr}
+    (WORK / "faces.json").write_text(json.dumps(out))
+    n = sum(1 for v in out.values() if v["central"])
+    print(f"faces: {n} photos with a central subject of {len(out)}")
+
+
+def capture_times(names, paths):
+    """Capture time per photo (datetime or None), cached in work/times.json: sips is slow."""
+    import json
+    cache_file = WORK / "times.json"
+    cache = json.loads(cache_file.read_text()) if cache_file.exists() else {}
+    missing = [n for n in names if n not in cache]
+    if missing:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for n, dt in zip(missing, ex.map(lambda n: _creation(paths[n]), missing)):
+                cache[n] = dt.isoformat() if dt else None
+        cache_file.write_text(json.dumps(cache))
+    return {n: datetime.fromisoformat(cache[n]) if cache[n] else None for n in names}
+
+
+def find_bursts(items, gap_s=3, max_dist=0.25):
+    """items: [(name, datetime, dhash)] sorted by time. Runs of >=2 shots taken within gap_s
+    of each other that look alike (dHash distance <= max_dist). Returns lists of names."""
+    runs, cur = [], []
+    for item in items:
+        if cur and (item[1] - cur[-1][1]).total_seconds() <= gap_s and hash_distance(item[2], cur[-1][2]) <= max_dist:
+            cur.append(item)
+            continue
+        if len(cur) >= 2:
+            runs.append([n for n, _, _ in cur])
+        cur = [item]
+    if len(cur) >= 2:
+        runs.append([n for n, _, _ in cur])
+    return runs
+
+
+def bursts_cmd():
+    """Moves bursts of central-subject photos (not posing) into their own '<scene>-burst' stacks."""
+    import json
+    stacks = json.loads((WORK / "stacks.json").read_text())
+    features = json.loads((WORK / "features.json").read_text())
+    faces = json.loads((WORK / "faces.json").read_text())
+    paths = {p.stem: p for p in find_photos()}
+    names = sorted({n for s in stacks for n in s["photos"]})
+    times = capture_times(names, paths)
+
+    out, bursts = [], []
+    for s in stacks:
+        if s["label"].endswith(("-posing", "-burst")) or len(s["photos"]) < 2:  # re-runs leave these alone
+            out.append(s)
+            continue
+        items = sorted(((n, times[n], features[n]["hash"]) for n in s["photos"]
+                        if faces.get(n, {}).get("central") and times[n]), key=lambda x: x[1])
+        runs = find_bursts(items)
+        in_run = {n for r in runs for n in r}
+        rest = [n for n in s["photos"] if n not in in_run]
+        if rest:
+            out.append({**s, "photos": rest, "suggestion": None})
+        for r in runs:
+            scene = s.get("scene", s["label"]) + "-burst"
+            bursts.append({"label": scene, "scene": scene, "photos": r, "suggestion": None})
+    for i, st in enumerate(out + bursts):
+        st["id"] = i
+    (WORK / "stacks.json").write_text(json.dumps(out + bursts, indent=2))
+    print(f"bursts: {len(bursts)} burst stacks ({sum(len(b['photos']) for b in bursts)} photos) from {len(stacks)} stacks")
+    rank_cmd()  # suggestions for changed stacks
+
+
 def serve_cmd(port=8765):
     """Localhost only: serves work/, opens an original in the default app (GET /open?stem=...),
     and copies selected thumbnails into work/selected/ (POST /copy-selected)."""
@@ -503,9 +622,9 @@ def serve_cmd(port=8765):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing", "export", "serve"])
+    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing", "faces", "bursts", "export", "serve"])
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "export": export_cmd, "serve": serve_cmd}[args.cmd]()
+    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd, "bursts": bursts_cmd, "export": export_cmd, "serve": serve_cmd}[args.cmd]()
 
 
 if __name__ == "__main__":

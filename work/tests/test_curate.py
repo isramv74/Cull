@@ -97,6 +97,37 @@ def test_posing_split_removes_posing_photos(tmp_path, monkeypatch):
     assert stacks[0]["photos"] == ["c"]
 
 
+def test_bursts_groups_close_similar_shots_only():
+    from curate import find_bursts
+    t0 = datetime(2026, 10, 19, 10, 0, 0)
+    items = [
+        ("a", t0, 0b1010),
+        ("b", t0 + timedelta(seconds=1), 0b1010),                        # burst with a
+        ("c", t0 + timedelta(seconds=2), (1 << 40) - 1),                 # same time, different scene: breaks run
+        ("d", t0 + timedelta(seconds=20), 0b1010),                       # too far in time
+        ("e", t0 + timedelta(seconds=21), 0b1010),
+        ("f", t0 + timedelta(seconds=22), 0b1010),
+    ]
+    assert find_bursts(items) == [["a", "b"], ["d", "e", "f"]]
+
+
+def test_smile_level_no_smile_is_one():
+    from curate import smile_level
+    import numpy as np
+
+    class NoSmile:
+        def detectMultiScale(self, *a, **k):
+            return []
+
+    class Smile:
+        def detectMultiScale(self, roi, scale, min_neighbors, **k):
+            return [] if min_neighbors > 10 else [(0, 0, 1, 1)]  # matches only at loose thresholds
+
+    roi = np.zeros((10, 40), dtype=np.uint8)
+    assert smile_level(roi, 40, NoSmile()) == 1
+    assert smile_level(roi, 40, Smile()) == 3
+
+
 def test_export_rejects_unknown_stack_id():
     from curate import validate_picks
     with pytest.raises(ValueError, match="unknown stack"):
