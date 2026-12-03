@@ -60,7 +60,7 @@ Per stack, normalize: sharpness (laplacian variance), exposure (`1 − min(1, |b
 
 ## Review page (work/review.html)
 
-Static HTML, relative thumbnail paths (offline, no server). One `<section>` per stack; every photo as a thumbnail; the suggested pick marked `suggested`. **Multi-select per stack**: click a thumbnail to toggle it as picked. A "Copy picks JSON" button serializes picks as:
+Static HTML, relative thumbnail paths. One `<section>` per stack; every photo as a thumbnail; the suggested pick marked `suggested`. **Multi-select per stack**: click a thumbnail to toggle it as picked. **Double-click** a thumbnail to open the original in its default app (Preview/Photos) — this needs the local helper, so run `work/.venv/bin/python work/curate.py serve` and open `http://127.0.0.1:8765/review.html` (localhost only, read-only). A "Copy picks JSON" button serializes picks as:
 
 ```json
 {"252": ["Turquia - 1002 of 1988", "Turquia - 1015 of 1988"]}

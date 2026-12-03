@@ -23,7 +23,7 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 
 ## How to resume
 
-1. Open `work/review.html`. Pick one (or more) thumbnail per stack — clicking toggles multi-select. Suggested picks are marked `suggested`.
+1. Run `work/.venv/bin/python work/curate.py serve`, then open `http://127.0.0.1:8765/review.html`. Pick one (or more) thumbnail per stack — clicking toggles multi-select; double-click opens the original. Suggested picks are marked `suggested`.
 2. Click **Copy picks JSON**. Paste into `work/picks.json` (overwrite if exists). Format: `{"<stack_id>": ["<photo stem>", ...]}`.
 3. Run `work/.venv/bin/python work/curate.py export`.
 4. Verify: output count == picked count; not-chosen count == 1,942 − picked; spot-check a converted ARW/HEIC renders.

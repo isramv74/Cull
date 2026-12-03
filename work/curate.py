@@ -233,7 +233,11 @@ HTML_HEAD = """<!DOCTYPE html>
 
 HTML_FOOT = """<script>
 document.querySelectorAll('.cell').forEach(cell => {
-  cell.addEventListener('click', () => {
+  cell.addEventListener('click', e => {
+    if (e.detail === 2) {  // second click of a double-click: open original, don't toggle
+      fetch('/open?stem=' + encodeURIComponent(cell.querySelector('img').dataset.name), {mode: 'no-cors'});
+      return;
+    }
     cell.classList.toggle('picked');
   });
 });
@@ -372,11 +376,39 @@ def export_cmd():
     print(f"export: {len(picked)} exported to work/output, {not_chosen} copied to work/not-chosen, {len(paths)} total")
 
 
+def serve_cmd(port=8765):
+    """Localhost only: serves work/ and opens an original photo in the default app (GET /open?stem=...)."""
+    from functools import partial
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    photos = {p.stem: p for p in find_photos()}
+
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            url = urlparse(self.path)
+            if url.path != "/open":
+                return super().do_GET()
+            stem = parse_qs(url.query).get("stem", [""])[0]
+            if stem not in photos:
+                return self.send_error(404)
+            subprocess.run(["open", str(photos[stem])], check=False)  # read-only: never writes to the source
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(WORK)))
+    print(f"serving http://127.0.0.1:{port}/review.html (ctrl-c to stop)")
+    server.serve_forever()
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing", "export"])
+    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing", "export", "serve"])
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "export": export_cmd}[args.cmd]()
+    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "export": export_cmd, "serve": serve_cmd}[args.cmd]()
 
 
 if __name__ == "__main__":
