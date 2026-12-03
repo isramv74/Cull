@@ -220,6 +220,7 @@ HTML_HEAD = """<!DOCTYPE html>
   .cell.suggest { border-color: #457b9d; }
   .cell.picked { border-color: #ffd166; box-shadow: 0 0 0 3px #ffd166; }
   .badge { position: absolute; top: 4px; left: 4px; background: #457b9d; color: #fff; font-size: 0.65em; padding: 2px 6px; border-radius: 4px; }
+  .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2d6a4f; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
 </style>
@@ -298,12 +299,18 @@ def review_cmd():
     for group in (normal, solo):
         group.sort(key=stack_time)  # initial order matches the page's default sort
 
+    # sharpness 1-5 ✨: quintiles of Laplacian variance across all photos (absolute values depend on scene)
+    by_sharp = sorted(names, key=lambda n: features[n]["laplacian"])
+    sharp_level = {n: 1 + min(4, i * 5 // len(by_sharp)) for i, n in enumerate(by_sharp)}
+
     def section(stack):
         cells = []
         for name in stack["photos"]:
             suggest = " suggest" if name == stack["suggestion"] else ""
             badge = '<span class="badge">suggested</span>' if name == stack["suggestion"] else ""
-            cells.append(f'<div class="cell{suggest}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">{badge}<div class="name">{escape(name)}</div></div>')
+            lvl = sharp_level[name]
+            stars = f'<span class="stars" title="sharpness {lvl}/5">{"✨" * lvl}</span>'
+            cells.append(f'<div class="cell{suggest}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">{badge}{stars}<div class="name">{escape(name)}</div></div>')
         sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
                 f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}"')
