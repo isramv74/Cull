@@ -12,3 +12,4 @@ __pycache__/
 
 work/yolov8n.pt
 work/tmp/
+work/selected/

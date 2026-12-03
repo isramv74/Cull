@@ -220,6 +220,7 @@ HTML_HEAD = """<!DOCTYPE html>
   .cell.suggest { border-color: #457b9d; }
   .cell.picked { border-color: #ffd166; box-shadow: 0 0 0 3px #ffd166; }
   .badge { position: absolute; top: 4px; left: 4px; background: #457b9d; color: #fff; font-size: 0.65em; padding: 2px 6px; border-radius: 4px; }
+  .sel-all { font-size: 0.6em; padding: 4px 10px; margin-left: 10px; vertical-align: middle; }
   .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2d6a4f; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
@@ -234,7 +235,7 @@ HTML_HEAD = """<!DOCTYPE html>
   <option value="label:asc">Label A–Z</option>
   <option value="sharp:desc">Sharpest suggestion first</option>
   <option value="sharp:asc">Softest suggestion first</option>
-</select><button id="copy">Copy picks JSON</button></div>
+</select><button id="copysel">Copy selected thumbnails (0)</button> <button id="copy">Copy picks JSON</button></div>
 <div id="toast">Copied!</div>
 """
 
@@ -261,17 +262,37 @@ document.getElementById('sort').addEventListener('change', e => {
     secs.forEach(s => box.appendChild(s));
   });
 });
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.opacity = 1;
+  setTimeout(() => t.style.opacity = 0, 2200);
+}
+function updateSelCount() {
+  document.getElementById('copysel').textContent = `Copy selected thumbnails (${document.querySelectorAll('.cell.picked').length})`;
+}
+document.querySelectorAll('.cell').forEach(c => c.addEventListener('click', updateSelCount));
+document.querySelectorAll('.sel-all').forEach(btn => btn.addEventListener('click', () => {
+  const cells = btn.closest('section').querySelectorAll('.cell');
+  const allOn = [...cells].every(c => c.classList.contains('picked'));
+  cells.forEach(c => c.classList.toggle('picked', !allOn));  // all selected → clear; otherwise select all
+  updateSelCount();
+}));
+document.getElementById('copysel').addEventListener('click', () => {
+  const stems = [...document.querySelectorAll('.cell.picked img')].map(img => img.dataset.name);
+  if (!stems.length) return toast('Nothing selected');
+  fetch('/copy-selected', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({stems})})
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(j => toast(`Copied ${j.copied} thumbnails to ${j.dir}`))
+    .catch(() => toast('Open the page via curate.py serve (http://127.0.0.1:8765/review.html)'));
+});
 document.getElementById('copy').addEventListener('click', () => {
   const picks = {};
   document.querySelectorAll('section[data-stack]').forEach(sec => {
     const names = [...sec.querySelectorAll('.cell.picked img')].map(img => img.dataset.name);
     if (names.length) picks[sec.dataset.stack] = names;
   });
-  navigator.clipboard.writeText(JSON.stringify(picks, null, 2)).then(() => {
-    const t = document.getElementById('toast');
-    t.style.opacity = 1;
-    setTimeout(() => t.style.opacity = 0, 1800);
-  });
+  navigator.clipboard.writeText(JSON.stringify(picks, null, 2)).then(() => toast('Copied picks JSON'));
 });
 </script>
 </body>
@@ -314,7 +335,8 @@ def review_cmd():
         sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
                 f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}"')
-        return f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])})</h2><div class="grid">{"".join(cells)}</div></section>'
+        return (f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])})'
+                f' <button class="sel-all">Select all</button></h2><div class="grid">{"".join(cells)}</div></section>')
 
     body = ['<div id="normal">', *(section(s) for s in normal), '</div>']
     if solo:
@@ -418,12 +440,16 @@ def export_cmd():
 
 
 def serve_cmd(port=8765):
-    """Localhost only: serves work/ and opens an original photo in the default app (GET /open?stem=...)."""
+    """Localhost only: serves work/, opens an original in the default app (GET /open?stem=...),
+    and copies selected thumbnails into work/selected/ (POST /copy-selected)."""
+    import json
+    import shutil
     from functools import partial
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import parse_qs, urlparse
 
     photos = {p.stem: p for p in find_photos()}
+    origin = f"http://127.0.0.1:{port}"  # only our own page may POST (other sites' pages can't write files)
 
     class Handler(SimpleHTTPRequestHandler):
         def do_GET(self):
@@ -437,11 +463,32 @@ def serve_cmd(port=8765):
             self.send_response(204)
             self.end_headers()
 
+        def do_POST(self):
+            if urlparse(self.path).path != "/copy-selected":
+                return self.send_error(404)
+            if self.headers.get("Origin") != origin:
+                return self.send_error(403)
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            except ValueError:
+                return self.send_error(400)
+            stems = [s for s in body.get("stems", []) if s in photos]  # fixed destination, validated names only
+            dst = WORK / "selected"
+            dst.mkdir(exist_ok=True)
+            for s in stems:
+                shutil.copy2(WORK / "thumbs" / f"{s}.jpg", dst / f"{s}.jpg")
+            data = json.dumps({"copied": len(stems), "dir": str(dst)}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def log_message(self, *args):
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(WORK)))
-    print(f"serving http://127.0.0.1:{port}/review.html (ctrl-c to stop)")
+    print(f"serving {origin}/review.html (ctrl-c to stop)")
     server.serve_forever()
 
 
