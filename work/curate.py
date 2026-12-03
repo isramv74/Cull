@@ -220,7 +220,9 @@ HTML_HEAD = """<!DOCTYPE html>
   .cell.suggest { border-color: #457b9d; }
   .cell.picked { border-color: #ffd166; box-shadow: 0 0 0 3px #ffd166; }
   .badge { position: absolute; top: 4px; left: 4px; background: #457b9d; color: #fff; font-size: 0.65em; padding: 2px 6px; border-radius: 4px; }
-  .sel-all { font-size: 0.6em; padding: 4px 10px; margin-left: 10px; vertical-align: middle; }
+  .sel-all, .clr { font-size: 0.6em; padding: 4px 10px; margin-left: 6px; vertical-align: middle; }
+  .clr { background: #6c757d; }
+  .clr:hover { background: #868e96; }
   .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2d6a4f; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
@@ -235,7 +237,7 @@ HTML_HEAD = """<!DOCTYPE html>
   <option value="label:asc">Label A–Z</option>
   <option value="sharp:desc">Sharpest suggestion first</option>
   <option value="sharp:asc">Softest suggestion first</option>
-</select><button id="copysel">Copy selected thumbnails (0)</button> <button id="copy">Copy picks JSON</button></div>
+</select><button id="clearall" style="background:#9d4edd">Clear all</button> <button id="copysel">Copy selected thumbnails (0)</button> <button id="copy">Copy picks JSON</button></div>
 <div id="toast">Copied!</div>
 """
 
@@ -273,11 +275,18 @@ function updateSelCount() {
 }
 document.querySelectorAll('.cell').forEach(c => c.addEventListener('click', updateSelCount));
 document.querySelectorAll('.sel-all').forEach(btn => btn.addEventListener('click', () => {
-  const cells = btn.closest('section').querySelectorAll('.cell');
-  const allOn = [...cells].every(c => c.classList.contains('picked'));
-  cells.forEach(c => c.classList.toggle('picked', !allOn));  // all selected → clear; otherwise select all
+  btn.closest('section').querySelectorAll('.cell').forEach(c => c.classList.add('picked'));
   updateSelCount();
 }));
+document.querySelectorAll('.clr').forEach(btn => btn.addEventListener('click', () => {
+  btn.closest('section').querySelectorAll('.cell').forEach(c => c.classList.remove('picked'));
+  updateSelCount();
+}));
+document.getElementById('clearall').addEventListener('click', () => {
+  if (!confirm('Clear all selections?')) return;
+  document.querySelectorAll('.cell.picked').forEach(c => c.classList.remove('picked'));
+  updateSelCount();
+});
 document.getElementById('copysel').addEventListener('click', () => {
   const stems = [...document.querySelectorAll('.cell.picked img')].map(img => img.dataset.name);
   if (!stems.length) return toast('Nothing selected');
@@ -336,7 +345,7 @@ def review_cmd():
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
                 f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}"')
         return (f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])})'
-                f' <button class="sel-all">Select all</button></h2><div class="grid">{"".join(cells)}</div></section>')
+                f' <button class="sel-all">Select all</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
 
     body = ['<div id="normal">', *(section(s) for s in normal), '</div>']
     if solo:
