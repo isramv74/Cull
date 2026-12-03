@@ -1,10 +1,10 @@
 # Handoff — Photo Cull
 
-**Written:** 2026-11-26 · **Repo:** `Cull-v1` · **State:** mid-review (Task 5 not built)
+**Written:** 2026-11-26 · **Updated:** 2026-12-02 · **Repo:** `Cull-v1` · **State:** Tasks 1–5 built; waiting on the user's picks
 
 ## Where this stands
 
-Tasks 1–4 of `work/plans/2026-11-26-curation.md` are done and committed. The review page is open in the user's browser. Everything below is the state needed to resume without re-deriving context.
+Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemented and unit-tested, and the review page is open in the user's browser for picking. Everything below is the state needed to resume without re-deriving context.
 
 **Done**
 - Thumbnails: 1,942 photos → 160px JPEGs in `work/thumbs/`
@@ -14,20 +14,20 @@ Tasks 1–4 of `work/plans/2026-11-26-curation.md` are done and committed. The r
 - Labels: every stack has a scene-word label (`mosque`, `rocks`, `cafe`, `balloon`, …) — stored in `stacks.json` and preserved in `original_labels.json`
 - Review page: `work/review.html`, multi-select, copy-picks button
 
+**Done (Task 5)**
+- `validate_picks` + `export` in `work/curate.py`. Export writes `work/output/<num>-<label>.jpg` (`<num>` from 1000, one per pick; ARW/HEIC via sips, JPG copied) and copies every unpicked original to `work/not-chosen/`. Both dirs regenerate on each run.
+- 11 tests passing (`work/tests/test_curate.py`).
+
 **Not done**
-- **Task 5 (export)** — not built. `export` subcommand does not exist. Pending: the user picks photos, pastes `picks.json`, then export writes `work/output/<num>-<stack>.jpg` (original → JPG via sips, no edits; JPG sources copied) and copies everything unpicked to `work/not-chosen/`.
-- **User's picks** — `work/picks.json` does not exist yet. The user is in the review page right now.
+- **User's picks** — `work/picks.json` does not exist yet. Export has not been run on real data.
 
 ## How to resume
 
 1. Open `work/review.html`. Pick one (or more) thumbnail per stack — clicking toggles multi-select. Suggested picks are marked `suggested`.
 2. Click **Copy picks JSON**. Paste into `work/picks.json` (overwrite if exists). Format: `{"<stack_id>": ["<photo stem>", ...]}`.
-3. Implement Task 5 (see `work/plans/2026-11-26-curation.md`):
-   - `validate_picks(picks, stacks)` — every stack id must exist and every picked photo must be in that stack, else `ValueError("unknown stack …")`
-   - `export` — for each pick, convert original → JPG at `work/output/<num>-<label>.jpg` (`sips`; JPG sources: plain copy); copy every photo not picked to `work/not-chosen/`; print counts
-   - Test: `test_export_rejects_unknown_stack_id` (already in the plan)
-4. Verify: output count == picked count; not-chosen count == 1,942 − picked; spot-check a JPG renders.
-5. The whole-branch review (fresh-context), then `finishing-a-development-branch`.
+3. Run `work/.venv/bin/python work/curate.py export`.
+4. Verify: output count == picked count; not-chosen count == 1,942 − picked; spot-check a converted ARW/HEIC renders.
+5. Commit the code and docs on `master`. Then the whole-branch review (fresh-context), then `finishing-a-development-branch`.
 
 ## Known gaps / caveats
 
@@ -51,7 +51,7 @@ Goal: a day-to-day, runnable tool — not a one-shot script for this trip.
 - **What stays manual:** labeling (scene words from thumbnail inspection — a human or agent judgment call), posing verification (vision check). Automate everything else.
 - **What does NOT belong in the skill:** the specific 306-stack/279-posing data — that's trip-specific output. The skill should work on any folder.
 
-**Sequencing:** build Task 5 first (export — the pipeline is incomplete without it), then decide skill vs plugin with the user, then write the skill + verify. Do not skip the export: the skill's value is the full pick → JPG flow.
+**Sequencing:** Task 5 (export) is built. Next, after the user's picks are exported and verified, decide skill vs plugin with the user, then write the skill + verify. Do not skip the export: the skill's value is the full pick → JPG flow.
 
 ## Git / repo state
 

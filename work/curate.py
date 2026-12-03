@@ -319,11 +319,64 @@ def posing_cmd():
     print(f"stacks: {len(new_stacks)} ({posing_n} posing photos in {sum(1 for s in new_stacks if s['label'].endswith('-posing'))} posing stacks)")
 
 
+def validate_picks(picks, stacks):
+    """picks: {"<stack id>": ["<photo stem>", ...]}; stacks: stacks.json list. Raises ValueError on any mismatch."""
+    by_id = {str(s["id"]): set(s["photos"]) for s in stacks}
+    seen = set()
+    for sid, names in picks.items():
+        if sid not in by_id:
+            raise ValueError(f"unknown stack id {sid}")
+        if not isinstance(names, list):
+            raise ValueError(f"picks for stack {sid} must be a list")
+        for name in names:
+            if name not in by_id[sid]:
+                raise ValueError(f"unknown photo {name} in stack {sid}")
+            if name in seen:
+                raise ValueError(f"duplicate pick {name}")
+            seen.add(name)
+
+
+def export_cmd():
+    import json
+    import shutil
+    picks = json.loads((WORK / "picks.json").read_text())
+    stacks = json.loads((WORK / "stacks.json").read_text())
+    validate_picks(picks, stacks)
+    paths = {p.stem: p for p in find_photos()}
+    by_id = {str(s["id"]): s for s in stacks}
+
+    out_dir, not_dir = WORK / "output", WORK / "not-chosen"
+    for d in (out_dir, not_dir):  # generated dirs only; source folder is never touched
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+
+    num = 1000
+    picked = set()
+    for sid in sorted(picks, key=int):
+        label = (by_id[sid]["label"] or f"stack{sid}").replace(" ", "-")
+        for name in picks[sid]:
+            src = paths[name]
+            dst = out_dir / f"{num}-{label}.jpg"
+            if src.suffix.upper() == ".JPG":
+                shutil.copyfile(src, dst)
+            else:
+                subprocess.run(["sips", "-s", "format", "jpeg", str(src), "--out", str(dst)],
+                               check=True, capture_output=True)
+            picked.add(name)
+            num += 1
+
+    for stem, src in paths.items():
+        if stem not in picked:
+            shutil.copy2(src, not_dir / src.name)
+    not_chosen = len(paths) - len(picked)
+    print(f"export: {len(picked)} exported to work/output, {not_chosen} copied to work/not-chosen, {len(paths)} total")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing"])
+    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing", "export"])
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd}[args.cmd]()
+    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "export": export_cmd}[args.cmd]()
 
 
 if __name__ == "__main__":

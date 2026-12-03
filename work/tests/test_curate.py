@@ -95,3 +95,45 @@ def test_posing_split_removes_posing_photos(tmp_path, monkeypatch):
     assert sorted(pos["photos"]) == ["a", "b"]
     assert "y" not in labels  # emptied stack dropped
     assert stacks[0]["photos"] == ["c"]
+
+
+def test_export_rejects_unknown_stack_id():
+    from curate import validate_picks
+    with pytest.raises(ValueError, match="unknown stack"):
+        validate_picks({"999": ["a"]}, [{"id": 1, "photos": ["a"]}])
+
+
+def test_export_rejects_photo_not_in_stack():
+    from curate import validate_picks
+    with pytest.raises(ValueError, match="unknown photo"):
+        validate_picks({"1": ["z"]}, [{"id": 1, "photos": ["a"]}])
+
+
+def test_export_rejects_duplicate_pick():
+    from curate import validate_picks
+    with pytest.raises(ValueError, match="duplicate"):
+        validate_picks({"1": ["a"], "2": ["a"]}, [{"id": 1, "photos": ["a"]}, {"id": 2, "photos": ["a"]}])
+
+
+def test_export_numbers_picks_and_copies_rest(tmp_path, monkeypatch):
+    import json
+    import curate
+
+    src = tmp_path / "src"
+    src.mkdir()
+    for name in ["a", "b", "c"]:
+        (src / f"{name}.JPG").write_bytes(name.encode())  # JPG path: plain copy, no sips
+    monkeypatch.setattr(curate, "WORK", tmp_path / "work")
+    (tmp_path / "work").mkdir()
+    monkeypatch.setattr(curate, "find_photos", lambda: sorted(src.iterdir()))
+    (tmp_path / "work" / "stacks.json").write_text(json.dumps([
+        {"id": 0, "label": "mosque", "photos": ["a", "b"], "suggestion": None},
+        {"id": 1, "label": "", "photos": ["c"], "suggestion": None},
+    ]))
+    (tmp_path / "work" / "picks.json").write_text(json.dumps({"0": ["a", "b"]}))
+
+    curate.export_cmd()
+
+    out = sorted(p.name for p in (tmp_path / "work" / "output").iterdir())
+    assert out == ["1000-mosque.jpg", "1001-mosque.jpg"]
+    assert sorted(p.name for p in (tmp_path / "work" / "not-chosen").iterdir()) == ["c.JPG"]

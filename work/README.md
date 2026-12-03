@@ -2,7 +2,7 @@
 
 Given a folder of trip photos, this tool clusters them into scene-based stacks, ranks photos within each stack, lets a human pick one (or more) per stack in an HTML review page, and exports the picks as JPGs for a photobook.
 
-**Status:** working through Task 4 (review page). Task 5 (export) is not built yet — picks are pending in the review page.
+**Status:** Tasks 1–5 built. Export is implemented and unit-tested; it runs once `work/picks.json` exists (picks are made in the review page).
 
 ## What it does, end to end
 
@@ -15,8 +15,8 @@ Source photos (READ-ONLY)        work/                         picks → output
                                stacks.json   (scene stacks)
                                review.html   (multi-select review page)
                                picks.json    (human picks)
-                               output/       (picked photos as JPG)   [NOT BUILT]
-                               not-chosen/   (unpicked copies)       [NOT BUILT]
+                               output/       (picked photos as JPG)   [export]
+                               not-chosen/   (unpicked copies)       [export]
 ```
 
 `.aae` files in the source folder are Apple Camera adjustment sidecars, not photos — always excluded.
@@ -33,7 +33,7 @@ One file, subcommands, all paths relative to `work/`:
 | `rank` | Per stack, normalizes laplacian / exposure / saturation and writes the best-ranked photo as `suggestion`. Score = 0.5·sharpness + 0.3·exposure + 0.2·saturation. |
 | `posing` | Splits YOLO-detected, vision-verified posing photos out of place stacks into place-level sub-stacks (`<place>-posing`). Reads `work/posing.json`. |
 | `review` | Generates the static HTML review page (see below). |
-| `export` | **Not built yet** — Task 5. |
+| `export` | Reads `work/picks.json`, validates it against `stacks.json` (fails loudly on unknown stack/photo or duplicate pick), converts each pick to `work/output/<num>-<label>.jpg` (ARW/HEIC via `sips`, JPG copied as-is), and copies every unpicked original to `work/not-chosen/`. Regenerates both dirs each run. |
 
 ## How stacks are built (the core)
 
@@ -76,8 +76,8 @@ Stacks are labeled with a scene word (`mosque`, `rocks`, `cafe`, `balloon`, …)
 
 - **265 stacks** → after posing split: **306 stacks** (252 non-posing + 54 posing). 279 posing photos in 54 sub-stacks. 69 solo stacks. 1,942 photos accounted for.
 - **306 stacks** in `work/review.html`; suggestions assigned for all; labels applied.
-- **Tests:** `work/tests/test_curate.py` — 7 tests (dHash, episodes, scoring, posing split).
-- **Not built:** export (Task 5). Not-chosen copies.
+- **Export:** built (Task 5). Output named `<num>-<label>.jpg`, `<num>` starts at 1000 and increments per pick. Not-chosen originals are copied, not moved. Runs after `work/picks.json` is pasted in.
+- **Tests:** 11 (dHash, episodes, scoring, posing split, export validation and output).
 
 ## File map
 
