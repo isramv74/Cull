@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Written:** 2026-11-26 · **Updated:** 2026-12-02 · **Repo:** `Cull-v1` · **State:** Tasks 1–5 built; waiting on the user's picks
+**Written:** 2026-11-26 · **Updated:** 2026-12-03 · **Repo:** `Cull-v1` · **State:** Tasks 1–5 built; waiting on the user's picks
 
 ## Where this stands
 
@@ -18,15 +18,44 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 - `validate_picks` + `export` in `work/curate.py`. Export writes `work/output/<num>-<label>.jpg` (`<num>` from 1000, one per pick; ARW/HEIC via sips, JPG copied) and copies every unpicked original to `work/not-chosen/`. Both dirs regenerate on each run.
 - 15 tests passing (`work/tests/test_curate.py`).
 
-**Done since (2026-12-02)**
-- `faces`: 🥹 1–5 on the 553 photos with a central subject (Haar smile, weak; see README).
+**Done since (2026-12-02/03)**
+- `faces`: 🥹 1–5 on the 175 photos with a main subject (tightened rules, see Agreements). Haar smile is weak.
 - `bursts`: 27 `<scene>-burst` stacks (74 photos). Stack ids renumbered to 332 stacks.
 - `name`: stacks labeled `<place>-<scene>` from offline GPS lookup (`reverse_geocoder`; 303 of 332 stacks have GPS, the rest inherit from neighbours in time).
-- Review page: select all / clear / clear all, copy selected thumbnails, sharpness ✨ 1–5.
+- Review page: select all / clear / clear all, copy selected thumbnails to `work/selected/`, ratings ✨ sharpness, 🥹 expression, 📸 technical (each 1–5 emojis), double-click opens originals (helper).
+- Manual edits in `stacks.json`: stack 18 → `eminoenue-food`; stack 254 suggestion → 1870.
+- Tests: 17 passing. `work/requirements.txt` added (not yet tested in a fresh venv).
 
 **Not done**
 - **User's picks** — `work/picks.json` does not exist yet. Export has not been run on real data.
 - **Sideways photos:** some source photos have no EXIF orientation tag and show rotated; Haar misses those faces. Needs a look at the source metadata before fixing.
+
+## Agreements (decided with the user)
+
+- **Picks:** multi-select per stack; "Copy picks JSON" → `work/picks.json` as `{"<stack_id>": ["<photo stem>", ...]}`.
+- **Export names:** `<num>-<label>.jpg`, `<num>` from 1000, one per pick, in stack-id order. ARW/HEIC via `sips`; JPG copied as-is.
+- **Not-chosen:** copied, never moved. The source folder is read-only.
+- **Structure before picks:** run `bursts`/`name`/`posing` before picks, because they renumber stack ids.
+- **Stack labels:** `<place>-<scene>`. Place comes from offline GeoNames data, so no GPS coordinates leave the machine.
+- **Ratings (all 1–5 emojis):** ✨ sharpness = quintiles of Laplacian variance over all photos. 🥹 expression = smile grade of the main subject only. 📸 technical = quintiles of the rank weights (50% sharpness, 30% exposure, 20% saturation). 📸 is technical only; the human pick decides content.
+- **Main subject (🥹):** face ≥12% of image width, centred (x 20–80%, y 15–85%), at most 2 such faces, and with 2 the main one ≥1.5× the other's width.
+- **Bursts:** consecutive central-subject shots ≤3 s apart with dHash distance ≤0.25 → `<scene>-burst`. Posing and burst stacks are skipped on re-runs.
+- **Copy selected:** always to `work/selected/` (fixed, so the page can't write elsewhere). The helper only accepts requests from its own origin.
+- **Git:** commit each finished feature on `master` with the Co-Authored-By line. Tests must pass first.
+- **Tests:** new non-trivial logic gets a unit test. Browser checks use headless Chrome screenshots (no Playwright yet).
+- **Reference docs:** `work/README.md` describes how things work; this file says where things stand.
+
+## Missing / open
+
+- **Picks and export:** no real picks yet; export is unverified on real data.
+- **Browser behaviour is not automated.** Only static checks and screenshots so far. Copy-selected, double-click and clear-all have not been clicked in a browser by me.
+- **🥹 accuracy is unvalidated.** Haar smile is weak, and the tighter rules dropped the badge from 1870 in stack 254 (a similar-sized person sits beside it). The user's preference for 1870 is only a manual suggestion override.
+- **Manual edits are fragile.** Stack 18's label and stack 254's suggestion live only in `stacks.json` (git-ignored). `rank` and `bursts` will reset suggestions. No overrides file exists yet.
+- **Ratings aren't in the sort menu,** and there's no taste model. ⚙️/📸 measures technical quality only.
+- **Place names are nearest populated place** (e.g. "Eminoenue" for Sultanahmet). Neighbourhood names would need an online lookup, which needs approval because it sends coordinates out.
+- **Thresholds are not flags:** 15 min / 100 m (episodes), 3 s / 0.25 (bursts), 12% / 1.5× (faces) are constants in `curate.py`.
+- **Requirements file is untested:** `work/requirements.txt` was written from the current venv; a fresh install hasn't been run.
+- **Skill vs plugin** decision and the whole-branch review are still pending (see below).
 
 ## How to resume
 
