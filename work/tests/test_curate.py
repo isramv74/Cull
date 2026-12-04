@@ -111,6 +111,13 @@ def test_bursts_groups_close_similar_shots_only():
     assert find_bursts(items) == [["a", "b"], ["d", "e", "f"]]
 
 
+def test_quality_levels_ascend_with_sharpness_and_saturation():
+    from curate import quality_levels
+    names = list("abcde")
+    feats = {n: {"laplacian": i, "saturation": i / 4, "brightness": 0.5} for i, n in enumerate(names)}
+    assert [quality_levels(names, feats)[n] for n in names] == [1, 2, 3, 4, 5]
+
+
 def test_fill_places_inherits_from_neighbours_in_time():
     from curate import fill_places
     assert fill_places([None, "A", None, "B", None]) == ["A", "A", "A", "B", "B"]

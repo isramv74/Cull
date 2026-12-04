@@ -201,6 +201,20 @@ def rank_cmd():
         print(f"stack {stack['id']}: {stack['suggestion']} ({len(stack['photos'])} photos)")
 
 
+def quality_levels(names, features):
+    """Overall technical rating 1-5 per photo: the rank weights (sharpness, exposure, saturation)
+    applied across the whole library, then quintiles. Technical only: it can't judge content or composition."""
+    def minmax(vals):
+        lo, hi = min(vals), max(vals)
+        return [(v - lo) / (hi - lo) if hi > lo else 1.0 for v in vals]
+    sharp = minmax([features[n]["laplacian"] for n in names])
+    sat = minmax([features[n]["saturation"] for n in names])
+    scores = {n: 0.5 * a + 0.3 * (1 - min(1, abs(features[n]["brightness"] - 0.5) * 2)) + 0.2 * b
+              for n, a, b in zip(names, sharp, sat)}
+    by_score = sorted(names, key=lambda n: scores[n])
+    return {n: 1 + min(4, i * 5 // len(by_score)) for i, n in enumerate(by_score)}
+
+
 HTML_HEAD = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -225,6 +239,7 @@ HTML_HEAD = """<!DOCTYPE html>
   .clr:hover { background: #868e96; }
   .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .face { position: absolute; top: 28px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; }
+  .rate { position: absolute; top: 52px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2d6a4f; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
 </style>
@@ -333,6 +348,7 @@ def review_cmd():
     # sharpness 1-5 ✨: quintiles of Laplacian variance across all photos (absolute values depend on scene)
     by_sharp = sorted(names, key=lambda n: features[n]["laplacian"])
     sharp_level = {n: 1 + min(4, i * 5 // len(by_sharp)) for i, n in enumerate(by_sharp)}
+    quality = quality_levels(names, features)  # ⭐ 1-5 overall technical rating, every photo
 
     def section(stack):
         cells = []
@@ -344,6 +360,8 @@ def review_cmd():
             face = faces.get(name, {})
             if face.get("central"):  # 🥹 only for photos with a central subject
                 stars += f'<span class="face" title="expression {face["expr"]}/5 ({face["faces"]} central face)">🥹{face["expr"]}</span>'
+            q = quality[name]
+            stars += f'<span class="rate" title="technical rating {q}/5">{"⭐" * q}</span>'
             cells.append(f'<div class="cell{suggest}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">{badge}{stars}<div class="name">{escape(name)}</div></div>')
         sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
