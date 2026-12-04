@@ -498,6 +498,26 @@ def analysis_images():
         list(ex.map(one, todo))
 
 
+MIN_FACE_WIDTH = 0.12  # a face must be >= 12% of image width to count (background people are smaller)
+MAX_FACES = 2          # more qualifying faces than this is a crowd, not a clear subject
+MAIN_RATIO = 1.5       # with two faces, the main one must be 1.5x the width of the other
+
+
+def main_subject(boxes, w, h):
+    """boxes: detector output [(x, y, fw, fh)]. Returns (main face box or None, qualifying face count).
+    A main subject is one face, centred, and clearly bigger than anyone else in the frame."""
+    big = sorted((b for b in boxes if b[2] / w >= MIN_FACE_WIDTH), key=lambda b: b[2], reverse=True)
+    if not big or len(big) > MAX_FACES:
+        return None, len(big)
+    if len(big) == 2 and big[0][2] < MAIN_RATIO * big[1][2]:
+        return None, len(big)  # two similar people: no single main subject
+    x, y, fw, fh = big[0]
+    cx, cy = (x + fw / 2) / w, (y + fh / 2) / h
+    if 0.2 <= cx <= 0.8 and 0.15 <= cy <= 0.85:
+        return big[0], len(big)
+    return None, len(big)
+
+
 def faces_cmd():
     import json
     import cv2
@@ -508,17 +528,13 @@ def faces_cmd():
     for img in sorted(ANALYSIS.glob("*.jpg")):
         gray = cv2.equalizeHist(cv2.imread(str(img), cv2.IMREAD_GRAYSCALE))
         h, w = gray.shape
-        central = []
-        for x, y, fw, fh in face.detectMultiScale(gray, 1.1, 5, minSize=(int(w * 0.04),) * 2):
-            cx, cy = (x + fw / 2) / w, (y + fh / 2) / h
-            if 0.2 <= cx <= 0.8 and 0.15 <= cy <= 0.85 and fw / w >= 0.05:  # central and large enough
-                central.append((fw, x, y, fh))
-        # expression comes from the largest central face (the main subject)
+        boxes = face.detectMultiScale(gray, 1.1, 5, minSize=(int(w * 0.04),) * 2)
+        main, n_big = main_subject([tuple(map(int, b)) for b in boxes], w, h)
         expr = 0
-        if central:
-            fw, x, y, fh = max(central)
+        if main:
+            x, y, fw, fh = main
             expr = smile_level(gray[y + fh // 2:y + fh, x:x + fw], fw, smile)
-        out[img.stem] = {"central": bool(central), "faces": len(central), "expr": expr}
+        out[img.stem] = {"central": main is not None, "faces": n_big, "expr": expr}
     (WORK / "faces.json").write_text(json.dumps(out))
     n = sum(1 for v in out.values() if v["central"])
     print(f"faces: {n} photos with a central subject of {len(out)}")

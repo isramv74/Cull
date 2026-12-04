@@ -111,6 +111,19 @@ def test_bursts_groups_close_similar_shots_only():
     assert find_bursts(items) == [["a", "b"], ["d", "e", "f"]]
 
 
+def test_main_subject_rules():
+    from curate import main_subject
+    w = h = 1000
+    big_centre = (450, 400, 200, 200)     # 20% wide, centred
+    assert main_subject([big_centre], w, h)[0] == big_centre
+    assert main_subject([(450, 400, 50, 50)], w, h)[0] is None           # 5% wide: background person
+    assert main_subject([(50, 400, 200, 200)], w, h)[0] is None          # big but at the edge
+    assert main_subject([big_centre, (100, 100, 200, 200), (700, 700, 200, 200)], w, h)[0] is None  # crowd
+    assert main_subject([(450, 400, 200, 200), (100, 100, 180, 180)], w, h)[0] is None  # 1.1x: similar people, no main
+    big_two = (450, 400, 240, 240)
+    assert main_subject([big_two, (100, 100, 120, 120)], w, h)[0] == big_two  # 2x: clear main
+
+
 def test_quality_levels_ascend_with_sharpness_and_saturation():
     from curate import quality_levels
     names = list("abcde")
