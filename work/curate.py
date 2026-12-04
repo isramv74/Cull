@@ -348,7 +348,7 @@ def review_cmd():
     # sharpness 1-5 ✨: quintiles of Laplacian variance across all photos (absolute values depend on scene)
     by_sharp = sorted(names, key=lambda n: features[n]["laplacian"])
     sharp_level = {n: 1 + min(4, i * 5 // len(by_sharp)) for i, n in enumerate(by_sharp)}
-    quality = quality_levels(names, features)  # ⭐ 1-5 overall technical rating, every photo
+    quality = quality_levels(names, features)  # ⚙️ 1-5 overall technical rating, every photo
 
     def section(stack):
         cells = []
@@ -359,9 +359,10 @@ def review_cmd():
             stars = f'<span class="stars" title="sharpness {lvl}/5">{"✨" * lvl}</span>'
             face = faces.get(name, {})
             if face.get("central"):  # 🥹 only for photos with a central subject
-                stars += f'<span class="face" title="expression {face["expr"]}/5 ({face["faces"]} central face)">🥹{face["expr"]}</span>'
+                ex = face["expr"]
+                stars += f'<span class="face" title="expression {ex}/5 ({face["faces"]} central face)">{"🥹" * ex}</span>'
             q = quality[name]
-            stars += f'<span class="rate" title="technical rating {q}/5">{"⭐" * q}</span>'
+            stars += f'<span class="rate" title="technical rating {q}/5">{"⚙️" * q}</span>'
             cells.append(f'<div class="cell{suggest}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">{badge}{stars}<div class="name">{escape(name)}</div></div>')
         sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
