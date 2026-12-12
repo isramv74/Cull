@@ -985,8 +985,12 @@ def serve_cmd(port=8765):
         def log_message(self, *args):
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(WORK)))
-    print(f"serving {origin}/review.html (ctrl-c to stop)")
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(WORK)))
+    except OSError as e:
+        raise SystemExit(f"cannot serve on port {port} ({e.strerror}): pick another with --port; "
+                         "a page already there may belong to another run")
+    print(f"serving {origin}/review.html (ctrl-c to stop)", flush=True)
     server.serve_forever()
 
 
@@ -1026,10 +1030,14 @@ def main():
     ap.add_argument("cmd", choices=list(COMMANDS))
     ap.add_argument("--src", help="photo folder (remembered in <out>/source.txt)")
     ap.add_argument("--out", type=Path, default=Path(__file__).parent, help="where everything is written (default: next to the script)")
+    ap.add_argument("--port", type=int, default=8765, help="port for serve (default: 8765)")
     args = ap.parse_args()
     out = args.out.expanduser().resolve()
     configure(resolve_source(args.src, out), out)
-    COMMANDS[args.cmd]()
+    if args.cmd == "serve":
+        serve_cmd(args.port)
+    else:
+        COMMANDS[args.cmd]()
 
 
 if __name__ == "__main__":

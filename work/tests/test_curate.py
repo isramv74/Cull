@@ -360,3 +360,15 @@ def test_sheets_then_words_label_the_stacks(tmp_path, monkeypatch):
     (tmp_path / "sheets" / "words.json").write_text(json.dumps({"5": "x"}))
     with pytest.raises(SystemExit):
         curate.label_cmd()
+
+
+def test_serve_on_a_busy_port_exits_with_a_message(monkeypatch):
+    import socket
+    import curate
+
+    monkeypatch.setattr(curate, "find_photos", lambda: [])
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        with pytest.raises(SystemExit, match="--port"):
+            curate.serve_cmd(sock.getsockname()[1])

@@ -18,7 +18,7 @@ macOS (uses `sips`), Python 3.15 (the version it was run with). Photos: ARW, HEI
 ```sh
 python3 -m venv work/.venv && work/.venv/bin/pip install -r work/requirements.txt
 work/.venv/bin/python work/curate.py run --src <photo folder> --out <dir>
-work/.venv/bin/python work/curate.py serve --out <dir>    # open http://127.0.0.1:8765/review.html
+work/.venv/bin/python work/curate.py serve --out <dir>    # open http://127.0.0.1:8765/review.html (--port N if busy)
 # optional labels: fill <dir>/sheets/words.json, then: work/.venv/bin/python work/curate.py label --out <dir>
 # click "Copy picks JSON", save it as <dir>/picks.json
 work/.venv/bin/python work/curate.py export --out <dir>   # <dir>/output and <dir>/not-chosen
