@@ -16,7 +16,7 @@ work/.venv/bin/python work/curate.py export --out <dir>                     # <d
 
 - `--out` defaults to `work/`. `--src` is remembered in `<dir>/source.txt`; one output folder belongs to one source.
 - The source folder is never written to, and `--src` and `--out` may not contain each other.
-- Photos: ARW, HEIC, JPG, JPEG. Two files with the same name and different extensions are refused.
+- Photos: ARW, HEIC, JPG, JPEG. A RAW+JPG/HEIC pair counts as one photo and the RAW (ARW) is used; the other file is ignored, also by `not-chosen`. Other same-name files (HEIC+JPG) are refused.
 - `run` builds stacks once; later runs keep labels and manual edits. Delete `<dir>/stacks.json` to rebuild.
 - Person/posing detection is not part of `run`.
 

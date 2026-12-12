@@ -307,10 +307,12 @@ def test_export_refuses_to_delete_a_folder_it_did_not_make(tmp_path, monkeypatch
     assert (tmp_path / "output" / "holiday.jpg").exists()
 
 
-def test_duplicate_stems_are_refused(tmp_path, monkeypatch):
+def test_raw_wins_over_its_pair_and_other_duplicates_are_refused(tmp_path, monkeypatch):
     import curate
 
-    (tmp_path / "a.ARW").touch(), (tmp_path / "a.JPG").touch()
     monkeypatch.setattr(curate, "SRC", tmp_path)
+    (tmp_path / "a.ARW").touch(), (tmp_path / "a.JPG").touch(), (tmp_path / "b.HEIC").touch()
+    assert [p.name for p in curate.find_photos()] == ["a.ARW", "b.HEIC"]
+    (tmp_path / "b.JPG").touch()
     with pytest.raises(SystemExit):
         curate.find_photos()

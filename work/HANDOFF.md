@@ -41,10 +41,17 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 
 **Done (2026-12-12, toward a skill):** `--src`/`--out`, `run` command, title from source folder, saved selections per output folder, guards (source never written, export deletes only folders it made, duplicate stems refused). Fresh-venv install + 40-photo end-to-end run passed after dropping `ultralytics` and `scikit-learn` (unused; `ultralytics` pulled OpenCV 5, which broke face detection). Posing detection is not part of `run`.
 
+**Since (2026-12-12):** review page has a stack list on the right (thumbnail = top suggestion, selected/total, place headers in time order, current-row highlight) and reloads at the top. RAW+JPG/HEIC pairs use the RAW. Added root `README.md` and `LICENSE` (MIT). Code is on GitHub: `origin` = https://github.com/isramv74/Cull (public), pushed up to `a7d0e0b`; later commits need a push.
+
+**Published metadata:** `work/people.json`, `posing.json`, `original_labels.json`, `HANDOFF.md`, `design.md` are in the public repo (no photos or GPS). The user has not yet decided whether to remove them.
+
+**Labels (to discuss):** `run` gives place names only; scene words were hand-made for this trip.
+
 **Selection restarted:** the old `output/`, `not-chosen/`, `selected/`, `picks.json` were deleted; the page starts again from the suggestions.
 
 **Not done**
 - **Step 4:** write `SKILL.md`.
+- **Final picks:** the user has not redone their selection; no `picks.json` or export exists.
 - **Sideways photos:** some source photos have no EXIF orientation tag and show rotated; Haar misses those faces. Needs a look at the source metadata before fixing.
 
 ## Agreements (decided with the user)
@@ -71,7 +78,7 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 - **Place names are nearest populated place** (e.g. "Eminoenue" for Sultanahmet). Neighbourhood names would need an online lookup, which needs approval because it sends coordinates out.
 - **Thresholds are not flags:** 15 min / 100 m (episodes), 3 s / 0.25 (bursts), 12% / 1.5× (faces) are constants in `curate.py`.
 - **Skill vs plugin:** decided, skill (see below).
-- **Branch:** only `master` exists; no `main`, no remote. Nothing to merge unless a remote is added.
+- **Branch:** only `master`, tracking `origin/master`.
 
 ## How to resume
 

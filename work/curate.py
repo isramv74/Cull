@@ -57,7 +57,9 @@ def resolve_source(src, out):
 
 def find_photos():
     photos = sorted(p for p in SRC.iterdir() if p.suffix.upper() in PHOTO_EXTS and not p.name.startswith("."))
-    # shortcut: photos are keyed by file name without extension; pair RAW+JPG support when a camera needs it
+    raw = {p.stem for p in photos if p.suffix.upper() == ".ARW"}  # RAW+JPG/HEIC pair: the RAW wins
+    photos = [p for p in photos if p.suffix.upper() == ".ARW" or p.stem not in raw]
+    # shortcut: photos are keyed by file name without extension; add CR2/NEF/DNG when a camera needs them
     dupes = sorted(s for s, n in Counter(p.stem for p in photos).items() if n > 1)
     if dupes:
         raise SystemExit(f"{len(dupes)} names occur with two extensions (e.g. {dupes[0]}): keep one of each in the source")
