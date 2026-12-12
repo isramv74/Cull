@@ -386,7 +386,7 @@ document.querySelectorAll('section').forEach(sec => {
   img.alt = '';
   img.loading = 'lazy';
   const text = document.createElement('span');
-  text.append(sec.dataset.stack ? `#${sec.dataset.stack} ${sec.dataset.label}` : 'Solo photos', document.createElement('small'));
+  text.append(sec.dataset.stack ? `${sec.dataset.stack} - ${sec.dataset.label}` : 'Solo photos', document.createElement('small'));
   btn.append(img, text);
   btn.addEventListener('click', () => sec.scrollIntoView());
 });
@@ -458,7 +458,7 @@ document.querySelectorAll('.ren').forEach(btn => btn.addEventListener('click', e
       else {
         sec.querySelector('.lbl').textContent = j.label;
         sec.dataset.label = j.label;
-        sec.navBtn.querySelector('span').firstChild.textContent = `#${stack} ${j.label}`;
+        sec.navBtn.querySelector('span').firstChild.textContent = `${stack} - ${j.label}`;
       }
       toast(`Renamed to ${j.label}`);
     })
@@ -541,7 +541,7 @@ def review_cmd():
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
                 f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}" '
                 f'data-place="{escape(stack.get("place") or "")}" data-thumb="{escape(stack["suggestion"] or stack["photos"][0])}"')
-        return (f'<section {data}><h2>#{stack["id"]} — <span class="lbl">{escape(stack["label"])}</span> ({len(stack["photos"])}) <span class="cnt"></span>'
+        return (f'<section {data}><h2>{stack["id"]} - <span class="lbl">{escape(stack["label"])}</span> ({len(stack["photos"])}) <span class="cnt"></span>'
                 f' <button class="ren" data-stem="{escape(stack["photos"][0])}" data-word="{escape(stack.get("scene") or stack["label"])}">Rename</button>'
                 f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
 
