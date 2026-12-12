@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Turkey photobook curation pipeline."""
 import argparse
+import json
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -116,7 +117,6 @@ def episode_stacks(items, gap_minutes=15, radius_m=100):
 
 
 def features_cmd():
-    import json
     out = {}
     for thumb in sorted(THUMBS.glob("*.jpg")):
         img = Image.open(thumb)
@@ -152,7 +152,6 @@ def _creation(p):
 
 
 def episodes_cmd():
-    import json
     photos = find_photos()
     items = []
     for p in photos:
@@ -204,7 +203,6 @@ def suggest_many(scores, hashes):
 
 
 def rank_cmd():
-    import json
     features = json.loads((WORK / "features.json").read_text())
     stacks = json.loads((WORK / "stacks.json").read_text())
     for stack in stacks:
@@ -378,7 +376,6 @@ document.getElementById('copy').addEventListener('click', () => {
 
 
 def review_cmd():
-    import json
     from html import escape
     from concurrent.futures import ThreadPoolExecutor
     stacks = json.loads((WORK / "stacks.json").read_text())
@@ -443,7 +440,6 @@ def review_cmd():
 
 
 def posing_cmd():
-    import json
     from collections import Counter
     posing = set(json.loads((WORK / "posing.json").read_text()))
     stacks = json.loads((WORK / "stacks.json").read_text())
@@ -498,7 +494,6 @@ def validate_picks(picks, stacks):
 
 
 def export_cmd():
-    import json
     import shutil
     picks = json.loads((WORK / "picks.json").read_text())
     stacks = json.loads((WORK / "stacks.json").read_text())
@@ -581,7 +576,6 @@ def main_subject(boxes, w, h):
 
 
 def faces_cmd():
-    import json
     import cv2
     analysis_images()
     load = lambda f: cv2.CascadeClassifier(str(MODELS / f))
@@ -604,7 +598,6 @@ def faces_cmd():
 
 def capture_times(names, paths):
     """Capture time per photo (datetime or None), cached in work/times.json: sips is slow."""
-    import json
     cache_file = WORK / "times.json"
     cache = json.loads(cache_file.read_text()) if cache_file.exists() else {}
     missing = [n for n in names if n not in cache]
@@ -634,7 +627,6 @@ def find_bursts(items, gap_s=3, max_dist=0.25):
 
 def bursts_cmd():
     """Moves bursts of central-subject photos (not posing) into their own '<scene>-burst' stacks."""
-    import json
     stacks = json.loads((WORK / "stacks.json").read_text())
     features = json.loads((WORK / "features.json").read_text())
     faces = json.loads((WORK / "faces.json").read_text())
@@ -686,7 +678,6 @@ def slug(text):
 
 def name_cmd():
     """Labels stacks '<place>-<scene>'. Place = nearest populated place (offline GeoNames data, nothing sent anywhere)."""
-    import json
     import reverse_geocoder as rg
     stacks = json.loads((WORK / "stacks.json").read_text())
     paths = {p.stem: p for p in find_photos()}
@@ -719,7 +710,6 @@ def name_cmd():
 def serve_cmd(port=8765):
     """Localhost only: serves work/, opens an original in the default app (GET /open?stem=...),
     and copies selected thumbnails into work/selected/ (POST /copy-selected)."""
-    import json
     import shutil
     from functools import partial
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer

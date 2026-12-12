@@ -1,10 +1,10 @@
 # Handoff — Photo Cull
 
-**Written:** 2026-11-26 · **Updated:** 2026-12-03 · **Repo:** `Cull-v1` · **State:** Tasks 1–5 built; export run on 632 picks (suggestions only); review findings 1–5 fixed, 6 (minor) open
+**Written:** 2026-11-26 · **Updated:** 2026-12-12 · **Repo:** `Cull-v1` · **State:** pipeline works end to end; user's 15 picks exported; review findings closed; next is skill vs plugin
 
 ## Where this stands
 
-Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemented and unit-tested, and the review page is open in the user's browser for picking. Everything below is the state needed to resume without re-deriving context.
+Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemented and has run on real picks. Everything below is the state needed to resume without re-deriving context.
 
 **Done**
 - Thumbnails: 1,942 photos → 160px JPEGs in `work/thumbs/`
@@ -16,15 +16,15 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 
 **Done (Task 5)**
 - `validate_picks` + `export` in `work/curate.py`. Export writes `work/output/<num>-<label>.jpg` (`<num>` from 1000, one per pick; ARW/HEIC via sips, JPG copied) and copies every unpicked original to `work/not-chosen/`. Both dirs regenerate on each run.
-- 15 tests passing (`work/tests/test_curate.py`).
+- Unit tests in `work/tests/test_curate.py` (21 passing on 2026-12-12).
 
 **Done since (2026-12-02/03)**
-- `faces`: 🥹 0–5 (0 = no emoji) on the 175 photos with a main subject (tightened rules, see Agreements). Haar smile is weak.
+- `faces`: 🥹 0–5 (0 = no emoji) on the 151 photos with a main subject (face copies now 1600px, `work/analysis/1600/`) (tightened rules, see Agreements). Haar smile is weak.
 - `bursts`: 27 `<scene>-burst` stacks (74 photos). Stack ids renumbered to 332 stacks.
 - `name`: stacks labeled `<place>-<scene>` from offline GPS lookup (`reverse_geocoder`; 303 of 332 stacks have GPS, the rest inherit from neighbours in time).
-- Review page: select all / clear / clear all, copy selected thumbnails to `work/selected/`, ratings ✨ sharpness, 🥹 expression, 📸 technical (each 1–5 emojis), double-click opens originals (helper).
+- Review page: select all / clear / clear all, copy selected thumbnails to `work/selected/`, ratings ✨ sharpness, 🥹 expression, 📸 technical (each 0–5 emojis), double-click opens originals (helper).
 - Manual edits in `stacks.json`: stack 18 → `eminoenue-food`; stack 254 suggestion → 1870.
-- Tests: 17 passing. `work/requirements.txt` added (not yet tested in a fresh venv).
+- `work/requirements.txt` added (not yet tested in a fresh venv).
 
 **Done (2026-12-12):** review page preselects suggested photos, has Select suggested, per-group and grand-total counters, and a visible copy banner. Export ran on real data: 632 picks (the suggestions, 566 HEIC / 65 ARW / 1 JPG) → `work/output/`, 1,310 → `work/not-chosen/`, 1,942 total; sizes spot-checked, images not eyeballed.
 
@@ -34,7 +34,7 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 3. ✅ fixed — **Rating formula written twice** — `score_stack` and `quality_levels` both hold 0.5/0.3/0.2. Fix: `quality_levels` calls `score_stack` on all photos (≈ −8 lines).
 4. ✅ fixed — **Review page untested** — one test: build the page from a tiny `stacks.json`; assert each cell's `data-stack` and that suggested cells start `picked`.
 5. ✅ fixed — (nice) Half-written thumbnails/analysis images are never retried, and the 1600px cache ignores a size change. Write to a temp name and rename.
-6. (nice) `import json` repeated 11× inside functions; one top import (keep `cv2`/`reverse_geocoder` lazy). Lean total ≈ −18 lines.
+6. ✅ fixed — (nice) `import json` repeated 11× inside functions; one top import (keep `cv2`/`reverse_geocoder` lazy). Lean total ≈ −18 lines.
 Not checked: page JS in a real browser; whether exported images are the right way up. Also: the first export (632 picks) was the untouched suggestions, so no real edits have been made yet.
 
 **Latest export (2026-12-12):** the user's own 15 picks (13 stacks) → `work/output/1000–1014`, 1,927 in `work/not-chosen/`; the user says it looks good.
@@ -59,14 +59,15 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 
 ## Missing / open
 
-- **Browser behaviour is not automated.** Only static checks and screenshots so far. Copy-selected, double-click and clear-all have not been clicked in a browser by me.
+- **Browser behaviour is not automated.** Copy picks JSON is confirmed by the user's clicks. Copy-selected, double-click (now needs `Sec-Fetch-Site`), clear-all, select-suggested and reload-restore have not been clicked in a real browser.
 - **🥹 accuracy is unvalidated.** Haar smile is weak, and the tighter rules dropped the badge from 1870 in stack 254 (a similar-sized person sits beside it). The user's preference for 1870 is only a manual suggestion override.
 - **Manual edits are fragile.** Stack 18's label and stack 254's suggestion live only in `stacks.json` (git-ignored). `rank` and `bursts` will reset suggestions. No overrides file exists yet.
 - **Ratings aren't in the sort menu,** and there's no taste model. ⚙️/📸 measures technical quality only.
 - **Place names are nearest populated place** (e.g. "Eminoenue" for Sultanahmet). Neighbourhood names would need an online lookup, which needs approval because it sends coordinates out.
 - **Thresholds are not flags:** 15 min / 100 m (episodes), 3 s / 0.25 (bursts), 12% / 1.5× (faces) are constants in `curate.py`.
 - **Requirements file is untested:** `work/requirements.txt` was written from the current venv; a fresh install hasn't been run.
-- **Skill vs plugin** decision and the whole-branch review are still pending (see below).
+- **Skill vs plugin** decision is pending (see below).
+- **Branch:** only `master` exists; no `main`, no remote. Nothing to merge unless a remote is added.
 
 ## How to resume
 
@@ -74,7 +75,7 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 2. Click **Copy picks JSON**. Paste into `work/picks.json` (overwrite if exists). Format: `{"<stack_id>": ["<photo stem>", ...]}`.
 3. Run `work/.venv/bin/python work/curate.py export`.
 4. Verify: output count == picked count; not-chosen count == 1,942 − picked; spot-check a converted ARW/HEIC renders.
-5. Commit the code and docs on `master`. Then the whole-branch review (fresh-context), then `finishing-a-development-branch`.
+5. Commit any code and doc changes on `master`.
 
 ## Known gaps / caveats
 
