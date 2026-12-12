@@ -19,7 +19,7 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 - 15 tests passing (`work/tests/test_curate.py`).
 
 **Done since (2026-12-02/03)**
-- `faces`: 🥹 1–5 on the 175 photos with a main subject (tightened rules, see Agreements). Haar smile is weak.
+- `faces`: 🥹 0–5 (0 = no emoji) on the 175 photos with a main subject (tightened rules, see Agreements). Haar smile is weak.
 - `bursts`: 27 `<scene>-burst` stacks (74 photos). Stack ids renumbered to 332 stacks.
 - `name`: stacks labeled `<place>-<scene>` from offline GPS lookup (`reverse_geocoder`; 303 of 332 stacks have GPS, the rest inherit from neighbours in time).
 - Review page: select all / clear / clear all, copy selected thumbnails to `work/selected/`, ratings ✨ sharpness, 🥹 expression, 📸 technical (each 1–5 emojis), double-click opens originals (helper).
@@ -37,7 +37,7 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 - **Not-chosen:** copied, never moved. The source folder is read-only.
 - **Structure before picks:** run `bursts`/`name`/`posing` before picks, because they renumber stack ids.
 - **Stack labels:** `<place>-<scene>`. Place comes from offline GeoNames data, so no GPS coordinates leave the machine.
-- **Ratings (all 1–5 emojis):** ✨ sharpness = quintiles of Laplacian variance over all photos. 🥹 expression = smile grade of the main subject only. 📸 technical = quintiles of the rank weights (50% sharpness, 30% exposure, 20% saturation). 📸 is technical only; the human pick decides content.
+- **Ratings (0–5 emojis; 0 = no emoji):** ✨ sharpness = worst 10% → 0 (too blurry), then quintiles of Laplacian variance. 🥹 expression = smile grade of the main subject only. 📸 technical = same 0–5 scheme on the rank weights (50% sharpness, 30% exposure, 20% saturation). 📸 is technical only; the human pick decides content.
 - **Main subject (🥹):** face ≥12% of image width, centred (x 20–80%, y 15–85%), at most 2 such faces, and with 2 the main one ≥1.5× the other's width.
 - **Bursts:** consecutive central-subject shots ≤3 s apart with dHash distance ≤0.25 → `<scene>-burst`. Posing and burst stacks are skipped on re-runs.
 - **Copy selected:** always to `work/selected/` (fixed, so the page can't write elsewhere). The helper only accepts requests from its own origin.

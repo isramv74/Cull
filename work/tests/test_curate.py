@@ -144,7 +144,7 @@ def test_slug_is_ascii_and_dashed():
     assert slug("Sao Paulo") == "sao-paulo"
 
 
-def test_smile_level_no_smile_is_one():
+def test_smile_level_no_smile_is_zero():
     from curate import smile_level
     import numpy as np
 
@@ -157,7 +157,7 @@ def test_smile_level_no_smile_is_one():
             return [] if min_neighbors > 10 else [(0, 0, 1, 1)]  # matches only at loose thresholds
 
     roi = np.zeros((10, 40), dtype=np.uint8)
-    assert smile_level(roi, 40, NoSmile()) == 1
+    assert smile_level(roi, 40, NoSmile()) == 0
     assert smile_level(roi, 40, Smile()) == 3
 
 
@@ -201,3 +201,18 @@ def test_export_numbers_picks_and_copies_rest(tmp_path, monkeypatch):
     out = sorted(p.name for p in (tmp_path / "work" / "output").iterdir())
     assert out == ["1000-mosque.jpg", "1001-mosque.jpg"]
     assert sorted(p.name for p in (tmp_path / "work" / "not-chosen").iterdir()) == ["c.JPG"]
+
+
+def test_rank_levels_worst_tenth_is_zero():
+    from curate import rank_levels
+    lv = rank_levels(list(range(100)))
+    assert [lv[i] for i in (0, 9, 10, 99)] == [0, 0, 1, 5]
+    assert sorted(set(lv.values())) == [0, 1, 2, 3, 4, 5]
+
+
+def test_suggest_many_one_per_group_extra_for_big_group():
+    from curate import suggest_many
+    # a0..a11 look alike (hash 0), b0 is different (all bits set)
+    scores = {f"a{i}": i for i in range(12)} | {"b0": 0.1}
+    hashes = {f"a{i}": 0 for i in range(12)} | {"b0": (1 << 64) - 1}
+    assert suggest_many(scores, hashes) == ["a11", "a10", "b0"]  # ceil(12/10)=2 from the big group, 1 from b0

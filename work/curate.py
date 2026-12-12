@@ -183,6 +183,23 @@ def score_stack(feats):
     return out
 
 
+SIMILAR = 0.4    # dHash distance: photos linked at or below this look alike (single linkage)
+PER_GROUP = 10   # one suggestion per look-alike group, plus one more per 10 photos in it
+
+
+def suggest_many(scores, hashes):
+    """scores {name: score}, hashes {name: dHash}. Groups look-alike photos, takes the top
+    ceil(size/PER_GROUP) of each group. Returns names, best first."""
+    groups = []
+    for n in scores:
+        linked = [g for g in groups if any(hash_distance(hashes[n], hashes[m]) <= SIMILAR for m in g)]
+        for g in linked:
+            groups.remove(g)
+        groups.append([n] + [m for g in linked for m in g])
+    picks = [m for g in groups for m in sorted(g, key=scores.get, reverse=True)[:-(-len(g) // PER_GROUP)]]
+    return sorted(picks, key=scores.get, reverse=True)
+
+
 def rank_cmd():
     import json
     features = json.loads((WORK / "features.json").read_text())
@@ -196,13 +213,20 @@ def rank_cmd():
         scores = dict(score_stack(feats))
         best = max(feats, key=lambda f: (scores[f["name"]], f["laplacian"]))
         stack["suggestion"] = best["name"]
+        stack["suggestions"] = suggest_many(scores, {n: features[n]["hash"] for n in stack["photos"]})
     (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
     for stack in stacks:
-        print(f"stack {stack['id']}: {stack['suggestion']} ({len(stack['photos'])} photos)")
+        print(f"stack {stack['id']}: {len(stack['suggestions'])} suggested of {len(stack['photos'])} photos")
+
+
+def rank_levels(ordered):
+    """0-5 from names sorted worst to best: the worst 10% get 0 (no emoji), the rest are quintiles 1-5."""
+    cut = len(ordered) // 10
+    return {n: 0 if i < cut else 1 + min(4, (i - cut) * 5 // (len(ordered) - cut)) for i, n in enumerate(ordered)}
 
 
 def quality_levels(names, features):
-    """Overall technical rating 1-5 per photo: the rank weights (sharpness, exposure, saturation)
+    """Overall technical rating 0-5 per photo: the rank weights (sharpness, exposure, saturation)
     applied across the whole library, then quintiles. Technical only: it can't judge content or composition."""
     def minmax(vals):
         lo, hi = min(vals), max(vals)
@@ -212,7 +236,7 @@ def quality_levels(names, features):
     scores = {n: 0.5 * a + 0.3 * (1 - min(1, abs(features[n]["brightness"] - 0.5) * 2)) + 0.2 * b
               for n, a, b in zip(names, sharp, sat)}
     by_score = sorted(names, key=lambda n: scores[n])
-    return {n: 1 + min(4, i * 5 // len(by_score)) for i, n in enumerate(by_score)}
+    return rank_levels(by_score)
 
 
 HTML_HEAD = """<!DOCTYPE html>
@@ -246,7 +270,7 @@ HTML_HEAD = """<!DOCTYPE html>
 </head>
 <body>
 <h1>Turkey Photobook — pick one per stack</h1>
-<p>Click thumbnails to pick them (multi-select per stack — pick more than one if a stack is off). The suggested pick is marked <b>suggested</b>. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
+<p>Click thumbnails to pick them (multi-select per stack — pick more than one if a stack is off). Suggested picks (the best of each look-alike group, a few more in big groups) are marked <b>suggested</b>. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
 <div class="bar"><select id="sort" style="margin-right:8px;padding:9px;font-size:1em">
   <option value="time:asc">Chronological (first photo)</option>
   <option value="count:desc">Most photos first</option>
@@ -313,9 +337,8 @@ document.getElementById('copysel').addEventListener('click', () => {
 });
 document.getElementById('copy').addEventListener('click', () => {
   const picks = {};
-  document.querySelectorAll('section[data-stack]').forEach(sec => {
-    const names = [...sec.querySelectorAll('.cell.picked img')].map(img => img.dataset.name);
-    if (names.length) picks[sec.dataset.stack] = names;
+  document.querySelectorAll('.cell.picked').forEach(c => {  // cells carry their stack id (solo photos share one section)
+    (picks[c.dataset.stack] = picks[c.dataset.stack] || []).push(c.querySelector('img').dataset.name);
   });
   navigator.clipboard.writeText(JSON.stringify(picks, null, 2)).then(() => toast('Copied picks JSON'));
 });
@@ -345,37 +368,47 @@ def review_cmd():
     for group in (normal, solo):
         group.sort(key=stack_time)  # initial order matches the page's default sort
 
-    # sharpness 1-5 ✨: quintiles of Laplacian variance across all photos (absolute values depend on scene)
+    # sharpness 0-5 ✨: worst 10% of Laplacian variance = 0 (too blurry), then quintiles
     by_sharp = sorted(names, key=lambda n: features[n]["laplacian"])
-    sharp_level = {n: 1 + min(4, i * 5 // len(by_sharp)) for i, n in enumerate(by_sharp)}
+    sharp_level = rank_levels(by_sharp)
     quality = quality_levels(names, features)  # 📸 1-5 overall technical rating, every photo
 
+    def cell(name, sug, stack_id):
+        suggest = " suggest" if sug else ""
+        badge = '<span class="badge">suggested</span>' if sug else ""
+        lvl = sharp_level[name]
+        stars = f'<span class="stars" title="sharpness {lvl}/5">{"✨" * lvl}</span>'
+        face = faces.get(name, {})
+        if face.get("central"):  # 🥹 only for photos with a central subject
+            ex = face["expr"]
+            stars += f'<span class="face" title="expression {ex}/5 ({face["faces"]} central face)">{"🥹" * ex}</span>'
+        q = quality[name]
+        stars += f'<span class="rate" title="technical rating {q}/5">{"📸" * q}</span>'
+        return (f'<div class="cell{suggest}" data-stack="{stack_id}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">'
+                f'{badge}{stars}<div class="name">{escape(name)}</div></div>')
+
     def section(stack):
-        cells = []
-        for name in stack["photos"]:
-            suggest = " suggest" if name == stack["suggestion"] else ""
-            badge = '<span class="badge">suggested</span>' if name == stack["suggestion"] else ""
-            lvl = sharp_level[name]
-            stars = f'<span class="stars" title="sharpness {lvl}/5">{"✨" * lvl}</span>'
-            face = faces.get(name, {})
-            if face.get("central"):  # 🥹 only for photos with a central subject
-                ex = face["expr"]
-                stars += f'<span class="face" title="expression {ex}/5 ({face["faces"]} central face)">{"🥹" * ex}</span>'
-            q = quality[name]
-            stars += f'<span class="rate" title="technical rating {q}/5">{"📸" * q}</span>'
-            cells.append(f'<div class="cell{suggest}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">{badge}{stars}<div class="name">{escape(name)}</div></div>')
+        suggested = stack.get("suggestions", [stack["suggestion"]])
+        cells = [cell(n, n in suggested, stack["id"]) for n in stack["photos"]]
         sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
                 f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}"')
         return (f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])})'
                 f' <button class="sel-all">Select all</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
 
+    def solo_section(solos):
+        """All one-photo stacks in one grid (chronological); suggestions come from suggest_many across them."""
+        feats = [{**features[st["photos"][0]], "name": st["photos"][0]} for st in solos]
+        scores = dict(score_stack(feats))
+        suggested = set(suggest_many(scores, {n: features[n]["hash"] for n in scores}))
+        cells = [cell(st["photos"][0], st["photos"][0] in suggested, st["id"]) for st in solos]
+        return (f'<section class="solo-group"><h2 style="color:#aaa">Solo photos ({len(solos)}) — no similar photos, grouped together'
+                f' <button class="sel-all">Select all</button> <button class="clr">Clear</button></h2>'
+                f'<div class="grid">{"".join(cells)}</div></section>')
+
     body = ['<div id="normal">', *(section(s) for s in normal), '</div>']
     if solo:
-        body.append('<h2 style="color:#aaa">Solo (no similar photos)</h2>')
-        body.append('<div id="solo">')
-        body.extend(section(s) for s in solo)
-        body.append('</div>')
+        body.append(f'<div id="solo">{solo_section(solo)}</div>')
     (WORK / "review.html").write_text(HTML_HEAD + "\n".join(body) + HTML_FOOT)
     print(f"review: {len(stacks)} stacks ({len(normal)} normal, {len(solo)} solo), sorted chronologically")
 
@@ -471,27 +504,27 @@ def export_cmd():
     print(f"export: {len(picked)} exported to work/output, {not_chosen} copied to work/not-chosen, {len(paths)} total")
 
 
-ANALYSIS = WORK / "analysis"  # 1024px copies for face detection (thumbnails are too small)
+ANALYSIS = WORK / "analysis"  # 1600px copies for face detection (thumbnails are too small)
 MODELS = WORK / "models"      # OpenCV Haar cascades (BSD licence)
 
 
-SMILE_LEVELS = ((5, 22), (4, 15), (3, 10), (2, 5))  # (level, Haar minNeighbors): stricter match = bigger smile
+SMILE_LEVELS = ((5, 22), (4, 15), (3, 10), (2, 5), (1, 3))  # (level, Haar minNeighbors): stricter match = bigger smile
 
 
 def smile_level(mouth_roi, fw, smile):
-    """1 = no smile found; 5 = strong smile. Haar smile is weak: this grades detector confidence, not emotion."""
+    """0 = no smile found (no emoji); 1-5 = faint to strong smile. Haar smile is weak: this grades detector confidence, not emotion."""
     for level, min_neighbors in SMILE_LEVELS:
         if len(smile.detectMultiScale(mouth_roi, 1.7, min_neighbors, minSize=(max(12, fw // 4),) * 2)):
             return level
-    return 1
+    return 0
 
 
 def analysis_images():
     ANALYSIS.mkdir(exist_ok=True)
     todo = [p for p in find_photos() if not (ANALYSIS / (p.stem + ".jpg")).exists()]
 
-    def one(src):  # sips -Z: longest edge to 1024, aspect kept
-        subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "1024", str(src),
+    def one(src):  # sips -Z: longest edge to 1600, aspect kept
+        subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "1600", str(src),
                         "--out", str(ANALYSIS / (src.stem + ".jpg"))], check=True, capture_output=True)
 
     with ThreadPoolExecutor(max_workers=8) as ex:
