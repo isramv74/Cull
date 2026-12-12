@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Written:** 2026-11-26 · **Updated:** 2026-12-12 · **Repo:** `Cull-v1` · **State:** pipeline works end to end; user's 15 picks exported; review findings closed; steps 1–3 of the skill done (options, `run`, clean install); next is SKILL.md
+**Written:** 2026-11-26 · **Updated:** 2026-12-12 · **Repo:** `Cull-v1` · **State:** pipeline works end to end; user's 15 picks exported; review findings closed; skill written (`skills/photo-cull/SKILL.md`), not installed; waiting on the user's final picks
 
 ## Where this stands
 
@@ -51,8 +51,10 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 
 **Selection restarted:** the old `output/`, `not-chosen/`, `selected/`, `picks.json` were deleted; the page starts again from the suggestions.
 
+**Clean-start test (2026-12-12):** pi with `deepseek-v4-pro` on a fresh clone and 40 photos passed setup, run, export and serve; labelling untested (no image input). It killed our server on a busy port → added `serve --port`. Report: `work/tmp/pi-clean-start-report.md`. `work/README.md` now holds instructions only.
+
 **Not done**
-- **Step 4:** write `SKILL.md`.
+- **Skill (done, untested with an agent):** `skills/photo-cull/SKILL.md`. Install: `ln -s <repo>/skills/photo-cull ~/.claude/skills/photo-cull`.
 - **Final picks:** the user has not redone their selection; no `picks.json` or export exists.
 - **Sideways photos:** some source photos have no EXIF orientation tag and show rotated; Haar misses those faces. Needs a look at the source metadata before fixing.
 

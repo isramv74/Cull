@@ -11,9 +11,11 @@ lets you pick in a browser page, and exports your picks as JPGs.
 
 ## Requirements
 
-macOS (uses `sips`), Python 3.15 (the version it was run with). Photos: ARW, HEIC, JPG.
+macOS (uses `sips`), Python 3.15 (`brew install python@3.15`; the version it was run with). Photos: ARW, HEIC, JPG.
 
 ## Use
+
+Run from the repo root.
 
 ```sh
 python3 -m venv work/.venv && work/.venv/bin/pip install -r work/requirements.txt
@@ -24,7 +26,7 @@ work/.venv/bin/python work/curate.py serve --out <dir>    # open http://127.0.0.
 work/.venv/bin/python work/curate.py export --out <dir>   # <dir>/output and <dir>/not-chosen
 ```
 
-Details are in [work/README.md](work/README.md).
+Details are in [work/README.md](work/README.md). Using an AI agent: see [skills/photo-cull/SKILL.md](skills/photo-cull/SKILL.md).
 
 ## License
 
