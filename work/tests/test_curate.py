@@ -325,10 +325,10 @@ def test_labels_follow_photos_and_are_safe_for_file_names(tmp_path, monkeypatch)
     monkeypatch.setattr(curate, "WORK", tmp_path)
     (tmp_path / "stacks.json").write_text(json.dumps([
         {"id": 0, "label": "goereme", "place": "Goereme", "scene": "", "photos": ["a", "b"]},
-        {"id": 1, "label": "goereme-burst", "place": "Goereme", "scene": "burst", "photos": ["c"]},
+        {"id": 1, "label": "goereme", "place": "Goereme", "scene": "", "burst": True, "photos": ["c"]},
     ]))
     assert curate.set_label("0", "b", "../Hot Air/Balloon") == "goereme-hot-air-balloon"
-    assert curate.set_label(1, "c", "rocks") == "goereme-rocks-burst"  # marker kept
+    assert curate.set_label(1, "c", "rocks") == "goereme-rocks"  # burst stacks are named like any other
     for stack, stem, word in (("0", "c", "x"), ("9", "a", "x"), ("0", "a", "///")):
         with pytest.raises(ValueError):
             curate.set_label(stack, stem, word)

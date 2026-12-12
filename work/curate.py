@@ -756,7 +756,7 @@ def find_bursts(items, gap_s=3, max_dist=0.25):
 
 
 def bursts_cmd():
-    """Moves bursts of central-subject photos (not posing) into their own '<scene>-burst' stacks."""
+    """Moves bursts of central-subject photos (not posing) into their own stacks, flagged "burst" (not in the name)."""
     stacks = json.loads((WORK / "stacks.json").read_text())
     features = json.loads((WORK / "features.json").read_text())
     faces = json.loads((WORK / "faces.json").read_text())
@@ -766,7 +766,7 @@ def bursts_cmd():
 
     out, bursts = [], []
     for s in stacks:
-        if s["label"].endswith(("-posing", "burst")) or len(s["photos"]) < 2:  # re-runs leave these alone
+        if s.get("burst") or s["label"].endswith("-posing") or len(s["photos"]) < 2:  # re-runs leave these alone
             out.append(s)
             continue
         items = sorted(((n, times[n], features[n]["hash"]) for n in s["photos"]
@@ -777,8 +777,9 @@ def bursts_cmd():
         if rest:
             out.append({**s, "photos": rest, "suggestion": None})
         for r in runs:
-            scene = "-".join(x for x in (s.get("scene", s["label"]), "burst") if x)
-            bursts.append({"label": scene, "scene": scene, "photos": r, "suggestion": None})
+            scene = s.get("scene", s["label"])
+            bursts.append({"label": s["label"], "scene": scene, "place": s.get("place"), "burst": True,
+                           "photos": r, "suggestion": None})
     for i, st in enumerate(out + bursts):
         st["id"] = i
     (WORK / "stacks.json").write_text(json.dumps(out + bursts, indent=2))
@@ -845,15 +846,14 @@ def read_json(path, default):
 
 def apply_labels(stacks, labels):
     """labels {photo stem: scene word}. A label follows its photo, so renumbering stacks does not move it.
-    Updates scene and label of every stack holding a labelled photo; -burst/-posing markers are kept."""
+    Updates scene and label of every stack holding a labelled photo; the -posing marker is kept."""
     for st in stacks:
         word = next((labels[n] for n in st["photos"] if n in labels), None)
         if not word:
             continue
         old = st.get("scene") or st["label"]
-        for marker in ("burst", "posing"):
-            if old.endswith(marker) and not word.endswith(marker):
-                word = f"{word}-{marker}"
+        if old.endswith("posing") and not word.endswith("posing"):
+            word = f"{word}-posing"
         st["scene"] = word
         st["label"] = "-".join(x for x in (slug(st.get("place") or ""), word) if x)
 
