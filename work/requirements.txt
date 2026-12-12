@@ -2,8 +2,6 @@
 numpy==2.5.5
 pillow==13.0.0
 pillow-heif==1.9.0
-scikit-learn==1.9.1
 pytest==9.2.0
 opencv-python-headless==4.14.0.94   # 5.x build lacks cv2.CascadeClassifier
-ultralytics==8.4.220               # posing detection (YOLO); model file work/yolov8n.pt is gitignored
 reverse_geocoder==1.5.1            # offline place names for stack labels

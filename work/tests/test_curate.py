@@ -198,9 +198,9 @@ def test_export_numbers_picks_and_copies_rest(tmp_path, monkeypatch):
 
     curate.export_cmd()
 
-    out = sorted(p.name for p in (tmp_path / "work" / "output").iterdir())
+    out = sorted(p.name for p in (tmp_path / "work" / "output").glob("*.jpg"))
     assert out == ["1000-mosque.jpg", "1001-mosque.jpg"]
-    assert sorted(p.name for p in (tmp_path / "work" / "not-chosen").iterdir()) == ["c.JPG"]
+    assert sorted(p.name for p in (tmp_path / "work" / "not-chosen").glob("*.JPG")) == ["c.JPG"]
 
 
 def test_rank_levels_worst_tenth_is_zero():
@@ -275,3 +275,42 @@ def test_open_only_from_own_page(tmp_path, monkeypatch):
     assert opened == []
     assert status({"Sec-Fetch-Site": "same-origin"}) == 204
     assert len(opened) == 1
+
+
+def test_source_is_remembered_and_guarded(tmp_path):
+    import curate
+
+    src, other, out = tmp_path / "src", tmp_path / "other", tmp_path / "out"
+    src.mkdir(), other.mkdir()
+    with pytest.raises(SystemExit):
+        curate.resolve_source(None, out)
+    assert curate.resolve_source(str(src), out) == src.resolve()
+    assert curate.resolve_source(None, out) == src.resolve()
+    with pytest.raises(SystemExit):
+        curate.resolve_source(str(other), out)  # one output folder, one source
+    with pytest.raises(SystemExit):
+        curate.resolve_source(str(src), src / "out")  # never write into the source
+
+
+def test_export_refuses_to_delete_a_folder_it_did_not_make(tmp_path, monkeypatch):
+    import json
+    import curate
+
+    monkeypatch.setattr(curate, "WORK", tmp_path)
+    monkeypatch.setattr(curate, "find_photos", lambda: [])
+    (tmp_path / "stacks.json").write_text("[]")
+    (tmp_path / "picks.json").write_text("{}")
+    (tmp_path / "output").mkdir()
+    (tmp_path / "output" / "holiday.jpg").write_bytes(b"mine")
+    with pytest.raises(SystemExit):
+        curate.export_cmd()
+    assert (tmp_path / "output" / "holiday.jpg").exists()
+
+
+def test_duplicate_stems_are_refused(tmp_path, monkeypatch):
+    import curate
+
+    (tmp_path / "a.ARW").touch(), (tmp_path / "a.JPG").touch()
+    monkeypatch.setattr(curate, "SRC", tmp_path)
+    with pytest.raises(SystemExit):
+        curate.find_photos()

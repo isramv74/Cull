@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Turkey photobook curation pipeline."""
+"""Photo culling pipeline: stack a folder of trip photos, review picks in the browser, export JPGs.
+
+    curate.py run --src <photo folder> [--out <dir>]    build everything, then
+    curate.py serve [--out <dir>]                       pick in the browser, then
+    curate.py export [--out <dir>]                      (reads <out>/picks.json)
+"""
 import argparse
 import json
 import re
 import subprocess
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -14,14 +20,48 @@ from PIL import Image
 import pillow_heif
 pillow_heif.register_heif_opener()
 
-SRC = Path("/Users/israel/Downloads/ToDevelop-master")
-WORK = Path(__file__).parent
-THUMBS = WORK / "thumbs"
-PHOTO_EXTS = {".ARW", ".HEIC", ".JPG"}
+ANALYSIS_PX = 1600  # longest edge of the face-detection copies (thumbnails are too small)
+MODELS = Path(__file__).parent / "models"  # OpenCV Haar cascades (BSD licence); ships with the script
+PHOTO_EXTS = {".ARW", ".HEIC", ".JPG", ".JPEG"}
+
+
+def configure(src, out):
+    """Set the source folder (read-only) and the output folder every command writes to."""
+    global SRC, WORK, THUMBS, ANALYSIS
+    SRC, WORK = src, out
+    THUMBS = out / "thumbs"
+    ANALYSIS = out / "analysis" / str(ANALYSIS_PX)  # size in the path: changing it never reuses old copies
+
+
+configure(None, Path(__file__).parent)
+
+
+def resolve_source(src, out):
+    """--src is given once and remembered in <out>/source.txt. One output folder belongs to one source."""
+    saved = out / "source.txt"
+    old = Path(saved.read_text().strip()) if saved.exists() else None
+    src = Path(src).expanduser().resolve() if src else old
+    if src is None:
+        raise SystemExit("no source folder: pass --src <photo folder> once")
+    if old and src != old:
+        raise SystemExit(f"{out} already belongs to {old}: use another --out for {src}")
+    if not src.is_dir():
+        raise SystemExit(f"source folder not found: {src}")
+    out = out.resolve()
+    if out.is_relative_to(src) or src.is_relative_to(out):
+        raise SystemExit("--src and --out must not contain each other: the source folder is never written to")
+    out.mkdir(parents=True, exist_ok=True)
+    saved.write_text(str(src))
+    return src
 
 
 def find_photos():
-    return sorted(p for p in SRC.iterdir() if p.suffix.upper() in PHOTO_EXTS)
+    photos = sorted(p for p in SRC.iterdir() if p.suffix.upper() in PHOTO_EXTS and not p.name.startswith("."))
+    # shortcut: photos are keyed by file name without extension; pair RAW+JPG support when a camera needs it
+    dupes = sorted(s for s, n in Counter(p.stem for p in photos).items() if n > 1)
+    if dupes:
+        raise SystemExit(f"{len(dupes)} names occur with two extensions (e.g. {dupes[0]}): keep one of each in the source")
+    return photos
 
 
 def sips_jpeg(src, out, *resize):
@@ -238,7 +278,7 @@ HTML_HEAD = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Turkey Photo Review</title>
+<title>__TITLE__ — photo review</title>
 <style>
   body { background: #141414; color: #eee; font-family: -apple-system, sans-serif; margin: 0; padding: 20px; }
   h1 { font-size: 1.4em; }
@@ -265,8 +305,8 @@ HTML_HEAD = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<h1>Turkey Photobook — pick one per stack</h1>
-<p>Click thumbnails to pick them (multi-select per stack — pick more than one if a stack is off). Suggested photos (the best of each look-alike group, a few more in big groups) are marked <b>suggested</b> and start selected; click to deselect. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
+<h1>__TITLE__ — pick from each stack</h1>
+<p>Click thumbnails to pick them (multi-select per stack — pick more than one if a stack is off). Suggested photos (the best of each look-alike group, a few more in big groups) are marked <b>suggested</b> and start selected; click to deselect. Then click "Copy picks JSON" and paste it into <code>__PICKS__</code>.</p>
 <div class="bar"><select id="sort" style="margin-right:8px;padding:9px;font-size:1em">
   <option value="time:asc">Chronological (first photo)</option>
   <option value="count:desc">Most photos first</option>
@@ -308,7 +348,7 @@ function toast(msg, isErr) {
   clearTimeout(t.timer);
   t.timer = setTimeout(() => t.style.opacity = 0, 3500);
 }
-const KEY = 'cull-picks';  // selections survive reloads: saved by stem, so they also survive regenerating the page
+const KEY = 'cull-picks:__KEY__';  // selections survive reloads: saved by stem, so they also survive regenerating the page
 function updateSelCount() {
   localStorage.setItem(KEY, JSON.stringify([...document.querySelectorAll('.cell.picked img')].map(i => i.dataset.name)));
   let total = 0;
@@ -435,12 +475,14 @@ def review_cmd():
     body = ['<div id="normal">', *(section(s) for s in normal), '</div>']
     if solo:
         body.append(f'<div id="solo">{solo_section(solo)}</div>')
-    (WORK / "review.html").write_text(HTML_HEAD + "\n".join(body) + HTML_FOOT)
+    title = escape(SRC.name if SRC else "Photos")
+    head = HTML_HEAD.replace("__TITLE__", title).replace("__PICKS__", escape(str(WORK / "picks.json")))
+    key = json.dumps(str(WORK.resolve()))[1:-1].replace("'", "\\'").replace("<", "\\u003c")
+    (WORK / "review.html").write_text(head + "\n".join(body) + HTML_FOOT.replace("__KEY__", key))
     print(f"review: {len(stacks)} stacks ({len(normal)} normal, {len(solo)} solo), sorted chronologically")
 
 
 def posing_cmd():
-    from collections import Counter
     posing = set(json.loads((WORK / "posing.json").read_text()))
     stacks = json.loads((WORK / "stacks.json").read_text())
     paths = {p.stem: p for p in find_photos()}
@@ -502,9 +544,14 @@ def export_cmd():
     by_id = {str(s["id"]): s for s in stacks}
 
     out_dir, not_dir = WORK / "output", WORK / "not-chosen"
-    for d in (out_dir, not_dir):  # generated dirs only; source folder is never touched
+    marker = ".cull-generated"
+    for d in (out_dir, not_dir):  # check both before deleting either
+        if d.exists() and any(d.iterdir()) and not (d / marker).exists():
+            raise SystemExit(f"{d} was not created by export: move it away, it would be deleted")
+    for d in (out_dir, not_dir):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
+        (d / marker).touch()
 
     num = 1000
     picked = set()
@@ -513,7 +560,7 @@ def export_cmd():
         for name in picks[sid]:
             src = paths[name]
             dst = out_dir / f"{num}-{label}.jpg"
-            if src.suffix.upper() == ".JPG":
+            if src.suffix.upper() in (".JPG", ".JPEG"):
                 shutil.copyfile(src, dst)
             else:
                 subprocess.run(["sips", "-s", "format", "jpeg", str(src), "--out", str(dst)],
@@ -525,12 +572,7 @@ def export_cmd():
         if stem not in picked:
             shutil.copy2(src, not_dir / src.name)
     not_chosen = len(paths) - len(picked)
-    print(f"export: {len(picked)} exported to work/output, {not_chosen} copied to work/not-chosen, {len(paths)} total")
-
-
-ANALYSIS_PX = 1600  # longest edge of the face-detection copies (thumbnails are too small)
-ANALYSIS = WORK / "analysis" / str(ANALYSIS_PX)  # size in the path: changing it never reuses old copies
-MODELS = WORK / "models"      # OpenCV Haar cascades (BSD licence)
+    print(f"export: {len(picked)} exported to {out_dir}, {not_chosen} copied to {not_dir}, {len(paths)} total")
 
 
 SMILE_LEVELS = ((5, 22), (4, 15), (3, 10), (2, 5), (1, 3))  # (level, Haar minNeighbors): stricter match = bigger smile
@@ -636,7 +678,7 @@ def bursts_cmd():
 
     out, bursts = [], []
     for s in stacks:
-        if s["label"].endswith(("-posing", "-burst")) or len(s["photos"]) < 2:  # re-runs leave these alone
+        if s["label"].endswith(("-posing", "burst")) or len(s["photos"]) < 2:  # re-runs leave these alone
             out.append(s)
             continue
         items = sorted(((n, times[n], features[n]["hash"]) for n in s["photos"]
@@ -647,7 +689,7 @@ def bursts_cmd():
         if rest:
             out.append({**s, "photos": rest, "suggestion": None})
         for r in runs:
-            scene = s.get("scene", s["label"]) + "-burst"
+            scene = "-".join(x for x in (s.get("scene", s["label"]), "burst") if x)
             bursts.append({"label": scene, "scene": scene, "photos": r, "suggestion": None})
     for i, st in enumerate(out + bursts):
         st["id"] = i
@@ -696,7 +738,8 @@ def name_cmd():
         return min(ts) if ts else datetime.max
     order = sorted(stacks, key=stack_time)
     coords = [next((gps[n] for n in s["photos"] if gps.get(n)), None) for s in order]
-    hits = iter(rg.search([tuple(c) for c in coords if c], mode=1))
+    found = [tuple(c) for c in coords if c]
+    hits = iter(rg.search(found, mode=1) if found else [])
     raw = [next(hits)["name"] if c else None for c in coords]
     for s, place in zip(order, fill_places(raw)):
         s["scene"] = s.get("scene", s["label"])
@@ -761,11 +804,45 @@ def serve_cmd(port=8765):
     server.serve_forever()
 
 
+def run_cmd():
+    """Everything up to the review page. Stacks are built only once: later runs keep labels and manual edits."""
+    thumbnails()
+    features_cmd()
+    stacks_file = WORK / "stacks.json"
+    if stacks_file.exists():
+        print("run: keeping the existing stacks (delete stacks.json to rebuild them)")
+        faces_cmd()
+    else:
+        try:
+            episodes_cmd()
+            faces_cmd()
+            bursts_cmd()  # also ranks
+            name_cmd()
+        except BaseException:
+            stacks_file.unlink(missing_ok=True)  # half-built stacks would be kept by the next run
+            raise
+    stacked = {n for st in json.loads(stacks_file.read_text()) for n in st["photos"]}
+    left_out = sum(p.stem not in stacked for p in find_photos())
+    if left_out:
+        print(f"warning: {left_out} photos are in no stack (no capture time, or added since the stacks were built)")
+    review_cmd()
+    print(f"next: curate.py serve --out {WORK}")
+
+
+COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd,
+            "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd,
+            "bursts": bursts_cmd, "name": name_cmd, "export": export_cmd, "serve": serve_cmd}
+
+
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["thumbnails", "features", "episodes", "rank", "review", "posing", "faces", "bursts", "name", "export", "serve"])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=list(COMMANDS))
+    ap.add_argument("--src", help="photo folder (remembered in <out>/source.txt)")
+    ap.add_argument("--out", type=Path, default=Path(__file__).parent, help="where everything is written (default: next to the script)")
     args = ap.parse_args()
-    {"thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd, "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd, "bursts": bursts_cmd, "name": name_cmd, "export": export_cmd, "serve": serve_cmd}[args.cmd]()
+    out = args.out.expanduser().resolve()
+    configure(resolve_source(args.src, out), out)
+    COMMANDS[args.cmd]()
 
 
 if __name__ == "__main__":

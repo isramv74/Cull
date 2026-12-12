@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Written:** 2026-11-26 · **Updated:** 2026-12-12 · **Repo:** `Cull-v1` · **State:** pipeline works end to end; user's 15 picks exported; review findings closed; next is skill vs plugin
+**Written:** 2026-11-26 · **Updated:** 2026-12-12 · **Repo:** `Cull-v1` · **State:** pipeline works end to end; user's 15 picks exported; review findings closed; steps 1–3 of the skill done (options, `run`, clean install); next is SKILL.md
 
 ## Where this stands
 
@@ -39,7 +39,12 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 
 **Latest export (2026-12-12):** the user's own 15 picks (13 stacks) → `work/output/1000–1014`, 1,927 in `work/not-chosen/`; the user says it looks good.
 
+**Done (2026-12-12, toward a skill):** `--src`/`--out`, `run` command, title from source folder, saved selections per output folder, guards (source never written, export deletes only folders it made, duplicate stems refused). Fresh-venv install + 40-photo end-to-end run passed after dropping `ultralytics` and `scikit-learn` (unused; `ultralytics` pulled OpenCV 5, which broke face detection). Posing detection is not part of `run`.
+
+**Selection restarted:** the old `output/`, `not-chosen/`, `selected/`, `picks.json` were deleted; the page starts again from the suggestions.
+
 **Not done**
+- **Step 4:** write `SKILL.md`.
 - **Sideways photos:** some source photos have no EXIF orientation tag and show rotated; Haar misses those faces. Needs a look at the source metadata before fixing.
 
 ## Agreements (decided with the user)
@@ -65,8 +70,7 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 - **Ratings aren't in the sort menu,** and there's no taste model. ⚙️/📸 measures technical quality only.
 - **Place names are nearest populated place** (e.g. "Eminoenue" for Sultanahmet). Neighbourhood names would need an online lookup, which needs approval because it sends coordinates out.
 - **Thresholds are not flags:** 15 min / 100 m (episodes), 3 s / 0.25 (bursts), 12% / 1.5× (faces) are constants in `curate.py`.
-- **Requirements file is untested:** `work/requirements.txt` was written from the current venv; a fresh install hasn't been run.
-- **Skill vs plugin** decision is pending (see below).
+- **Skill vs plugin:** decided, skill (see below).
 - **Branch:** only `master` exists; no `main`, no remote. Nothing to merge unless a remote is added.
 
 ## How to resume

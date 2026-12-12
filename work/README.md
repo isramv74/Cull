@@ -4,6 +4,22 @@ Given a folder of trip photos, this tool clusters them into scene-based stacks, 
 
 **Status:** Tasks 1–5 built. Export is implemented and unit-tested; it runs once `work/picks.json` exists (picks are made in the review page).
 
+## Use on any photo folder
+
+```sh
+python3 -m venv work/.venv && work/.venv/bin/pip install -r work/requirements.txt
+work/.venv/bin/python work/curate.py run --src <photo folder> --out <dir>   # build stacks and the review page
+work/.venv/bin/python work/curate.py serve --out <dir>                      # pick at http://127.0.0.1:8765/review.html
+# Copy picks JSON -> <dir>/picks.json
+work/.venv/bin/python work/curate.py export --out <dir>                     # <dir>/output and <dir>/not-chosen
+```
+
+- `--out` defaults to `work/`. `--src` is remembered in `<dir>/source.txt`; one output folder belongs to one source.
+- The source folder is never written to, and `--src` and `--out` may not contain each other.
+- Photos: ARW, HEIC, JPG, JPEG. Two files with the same name and different extensions are refused.
+- `run` builds stacks once; later runs keep labels and manual edits. Delete `<dir>/stacks.json` to rebuild.
+- Person/posing detection is not part of `run`.
+
 ## What it does, end to end
 
 ```
