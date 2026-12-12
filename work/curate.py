@@ -9,13 +9,14 @@ import argparse
 import json
 import re
 import subprocess
+import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 import pillow_heif
 pillow_heif.register_heif_opener()
@@ -304,7 +305,8 @@ HTML_HEAD = """<!DOCTYPE html>
   .cell.suggest { border-color: #457b9d; }
   .cell.picked { border-color: #ffd166; box-shadow: 0 0 0 3px #ffd166; }
   .badge { position: absolute; top: 4px; left: 4px; background: #457b9d; color: #fff; font-size: 0.65em; padding: 2px 6px; border-radius: 4px; }
-  .sel-all, .sel-sug, .clr { font-size: 0.6em; padding: 4px 10px; margin-left: 6px; vertical-align: middle; }
+  .sel-all, .sel-sug, .clr, .ren { font-size: 0.6em; padding: 4px 10px; margin-left: 6px; vertical-align: middle; }
+  .cell .ren { display: block; width: 156px; margin: 2px; font-size: 0.65em; background: #333; }
   .clr { background: #6c757d; }
   .clr:hover { background: #868e96; }
   .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
@@ -442,6 +444,26 @@ document.querySelectorAll('.clr').forEach(btn => btn.addEventListener('click', (
   btn.closest('section').querySelectorAll('.cell').forEach(c => c.classList.remove('picked'));
   updateSelCount();
 }));
+document.querySelectorAll('.ren').forEach(btn => btn.addEventListener('click', e => {
+  e.stopPropagation();  // inside a solo cell: do not toggle the photo
+  const word = prompt('Scene word for this stack (used in export file names):', btn.dataset.word);
+  if (!word) return;
+  const cell = btn.closest('.cell'), sec = btn.closest('section');
+  const stack = (cell || sec).dataset.stack;
+  fetch('/rename', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({stack, stem: btn.dataset.stem, word})})
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(j => {
+      btn.dataset.word = word;
+      if (cell) btn.textContent = j.label;
+      else {
+        sec.querySelector('.lbl').textContent = j.label;
+        sec.dataset.label = j.label;
+        sec.navBtn.querySelector('span').firstChild.textContent = `#${stack} ${j.label}`;
+      }
+      toast(`Renamed to ${j.label}`);
+    })
+    .catch(() => toast('Rename failed: reload the page, served by curate.py serve', true));
+}));
 document.getElementById('clearall').addEventListener('click', () => {
   if (!confirm('Clear all selections?')) return;
   document.querySelectorAll('.cell.picked').forEach(c => c.classList.remove('picked'));
@@ -498,7 +520,7 @@ def review_cmd():
     sharp_level = rank_levels(by_sharp)
     quality = quality_levels(names, features)  # 📸 1-5 overall technical rating, every photo
 
-    def cell(name, sug, stack_id):
+    def cell(name, sug, stack_id, extra=""):
         suggest = " suggest picked" if sug else ""  # suggested photos start selected
         badge = '<span class="badge">suggested</span>' if sug else ""
         lvl = sharp_level[name]
@@ -510,7 +532,7 @@ def review_cmd():
         q = quality[name]
         stars += f'<span class="rate" title="technical rating {q}/5">{"📸" * q}</span>'
         return (f'<div class="cell{suggest}" data-stack="{stack_id}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">'
-                f'{badge}{stars}<div class="name">{escape(name)}</div></div>')
+                f'{badge}{stars}<div class="name">{escape(name)}</div>{extra}</div>')
 
     def section(stack):
         suggested = stack.get("suggestions", [stack["suggestion"]])
@@ -519,7 +541,8 @@ def review_cmd():
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
                 f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}" '
                 f'data-place="{escape(stack.get("place") or "")}" data-thumb="{escape(stack["suggestion"] or stack["photos"][0])}"')
-        return (f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])}) <span class="cnt"></span>'
+        return (f'<section {data}><h2>#{stack["id"]} — <span class="lbl">{escape(stack["label"])}</span> ({len(stack["photos"])}) <span class="cnt"></span>'
+                f' <button class="ren" data-stem="{escape(stack["photos"][0])}" data-word="{escape(stack.get("scene") or stack["label"])}">Rename</button>'
                 f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
 
     def solo_section(solos):
@@ -527,7 +550,11 @@ def review_cmd():
         feats = [{**features[st["photos"][0]], "name": st["photos"][0]} for st in solos]
         scores = dict(score_stack(feats))
         suggested = set(suggest_many(scores, {n: features[n]["hash"] for n in scores}))
-        cells = [cell(st["photos"][0], st["photos"][0] in suggested, st["id"]) for st in solos]
+        def rename(st):
+            word = escape(st.get("scene") or st["label"])
+            return (f'<button class="ren lbl" data-stem="{escape(st["photos"][0])}" data-word="{word}" '
+                    f'title="Rename">{escape(st["label"]) or "name it"}</button>')
+        cells = [cell(st["photos"][0], st["photos"][0] in suggested, st["id"], rename(st)) for st in solos]
         thumb = next((n for n in scores if n in suggested), next(iter(scores)))
         return (f'<section class="solo-group" data-thumb="{escape(thumb)}"><h2 style="color:#aaa">Solo photos ({len(solos)}) — no similar photos, grouped together <span class="cnt"></span>'
                 f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2>'
@@ -806,9 +833,94 @@ def name_cmd():
         s["scene"] = s.get("scene", s["label"])
         s["place"] = place
         s["label"] = "-".join(x for x in (slug(place or ""), s["scene"]) if x)
+    apply_labels(stacks, read_json(WORK / "labels.json", {}))
     (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
     print(f"name: {sum(1 for p in raw if p)} of {len(stacks)} stacks have GPS; "
           f"{len({s['place'] for s in stacks if s['place']})} places")
+
+
+def read_json(path, default):
+    return json.loads(path.read_text()) if path.exists() else default
+
+
+def apply_labels(stacks, labels):
+    """labels {photo stem: scene word}. A label follows its photo, so renumbering stacks does not move it.
+    Updates scene and label of every stack holding a labelled photo; -burst/-posing markers are kept."""
+    for st in stacks:
+        word = next((labels[n] for n in st["photos"] if n in labels), None)
+        if not word:
+            continue
+        old = st.get("scene") or st["label"]
+        for marker in ("burst", "posing"):
+            if old.endswith(marker) and not word.endswith(marker):
+                word = f"{word}-{marker}"
+        st["scene"] = word
+        st["label"] = "-".join(x for x in (slug(st.get("place") or ""), word) if x)
+
+
+def set_label(stack_id, stem, word):
+    """Rename one stack. stem must be in it (a stale page must not rename the wrong stack). Returns the new label."""
+    stacks = read_json(WORK / "stacks.json", [])
+    st = next((x for x in stacks if str(x["id"]) == str(stack_id) and stem in x["photos"]), None)
+    word = slug(str(word))[:40].strip("-")  # it ends up in file names
+    if st is None or not word:
+        raise ValueError("unknown stack or empty label")
+    labels = read_json(WORK / "labels.json", {})
+    for n in st["photos"]:
+        labels.pop(n, None)
+    labels[st["photos"][0]] = word
+    apply_labels(stacks, labels)
+    (WORK / "labels.json").write_text(json.dumps(labels, indent=2))
+    (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
+    return st["label"]
+
+
+SHEET_COLS, SHEET_ROWS, SHEET_CELL = 6, 6, 200
+
+
+def sheets_cmd():
+    """Contact sheets for labelling: one numbered thumbnail (the suggestion) per stack, in <out>/sheets/."""
+    stacks = read_json(WORK / "stacks.json", [])
+    out = WORK / "sheets"
+    out.mkdir(exist_ok=True)
+    for old in out.glob("sheet-*.jpg"):
+        old.unlink()
+    (out / "words.json").unlink(missing_ok=True)  # words belong to the previous numbering
+    per = SHEET_COLS * SHEET_ROWS
+    index, font = {}, ImageFont.load_default(size=22)
+    for page, start in enumerate(range(0, len(stacks), per), 1):
+        sheet = Image.new("RGB", (SHEET_COLS * SHEET_CELL, SHEET_ROWS * SHEET_CELL), "black")
+        draw = ImageDraw.Draw(sheet)
+        for i, st in enumerate(stacks[start:start + per]):
+            stem = st.get("suggestion") or st["photos"][0]
+            x, y = i % SHEET_COLS * SHEET_CELL, i // SHEET_COLS * SHEET_CELL
+            sheet.paste(Image.open(THUMBS / f"{stem}.jpg").convert("RGB").resize((SHEET_CELL - 4,) * 2), (x + 2, y + 2))
+            draw.rectangle((x + 2, y + 2, x + 66, y + 30), fill="black")
+            draw.text((x + 6, y + 4), str(st["id"]), fill="yellow", font=font)
+            index[str(st["id"])] = stem
+        sheet.save(out / f"sheet-{page}.jpg", quality=85)
+    (out / "index.json").write_text(json.dumps(index))
+    print(f"sheets: {len(index)} stacks in {out}. Write {out / 'words.json'} as "
+          '{"<number>": "<scene word>"}, then run: curate.py label')
+
+
+def label_cmd():
+    """Applies <out>/sheets/words.json (numbers from the contact sheets) to the stacks."""
+    words = read_json(WORK / "sheets" / "words.json", None)
+    if words is None:
+        raise SystemExit(f"no {WORK / 'sheets' / 'words.json'}: run sheets first and write the words")
+    index = read_json(WORK / "sheets" / "index.json", {})
+    unknown = sorted(set(words) - set(index))
+    if unknown:
+        raise SystemExit(f"words.json has numbers that are on no sheet: {', '.join(unknown[:10])}")
+    labels = read_json(WORK / "labels.json", {})
+    labels.update({index[k]: slug(str(v)) for k, v in words.items() if slug(str(v))})
+    stacks = read_json(WORK / "stacks.json", [])
+    apply_labels(stacks, labels)
+    (WORK / "labels.json").write_text(json.dumps(labels, indent=2))
+    (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
+    print(f"label: {len(words)} words applied, {len(index) - len(words)} stacks without a new word")
+    review_cmd()
 
 
 def serve_cmd(port=8765):
@@ -820,6 +932,7 @@ def serve_cmd(port=8765):
     from urllib.parse import parse_qs, urlparse
 
     photos = {p.stem: p for p in find_photos()}
+    rename_lock = threading.Lock()
     origin = f"http://127.0.0.1:{port}"  # only our own page may POST (other sites' pages can't write files)
 
     class Handler(SimpleHTTPRequestHandler):
@@ -837,7 +950,8 @@ def serve_cmd(port=8765):
             self.end_headers()
 
         def do_POST(self):
-            if urlparse(self.path).path != "/copy-selected":
+            path = urlparse(self.path).path
+            if path not in ("/copy-selected", "/rename"):
                 return self.send_error(404)
             if self.headers.get("Origin") != origin:
                 return self.send_error(403)
@@ -845,12 +959,23 @@ def serve_cmd(port=8765):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             except ValueError:
                 return self.send_error(400)
+            if path == "/rename":
+                try:
+                    with rename_lock:
+                        label = set_label(body.get("stack"), body.get("stem"), body.get("word", ""))
+                        review_cmd()  # so a reload shows the new name
+                except ValueError:
+                    return self.send_error(409)
+                return self.reply({"label": label})
             stems = [s for s in body.get("stems", []) if s in photos]  # fixed destination, validated names only
             dst = WORK / "selected"
             dst.mkdir(exist_ok=True)
             for s in stems:
                 shutil.copy2(WORK / "thumbs" / f"{s}.jpg", dst / f"{s}.jpg")
-            data = json.dumps({"copied": len(stems), "dir": str(dst)}).encode()
+            self.reply({"copied": len(stems), "dir": str(dst)})
+
+        def reply(self, obj):
+            data = json.dumps(obj).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -887,12 +1012,13 @@ def run_cmd():
     if left_out:
         print(f"warning: {left_out} photos are in no stack (no capture time, or added since the stacks were built)")
     review_cmd()
-    print(f"next: curate.py serve --out {WORK}")
+    sheets_cmd()
+    print(f"next: label the sheets (optional), then curate.py serve --out {WORK}")
 
 
 COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd,
             "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd,
-            "bursts": bursts_cmd, "name": name_cmd, "export": export_cmd, "serve": serve_cmd}
+            "bursts": bursts_cmd, "name": name_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
 
 
 def main():

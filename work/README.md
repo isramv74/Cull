@@ -17,6 +17,8 @@ work/.venv/bin/python work/curate.py export --out <dir>                     # <d
 - `--out` defaults to `work/`. `--src` is remembered in `<dir>/source.txt`; one output folder belongs to one source.
 - The source folder is never written to, and `--src` and `--out` may not contain each other.
 - Photos: ARW, HEIC, JPG, JPEG. A RAW+JPG/HEIC pair counts as one photo and the RAW (ARW) is used; the other file is ignored, also by `not-chosen`. Other same-name files (HEIC+JPG) are refused.
+- Labels are `<place>-<scene>` and end up in export file names. `run` gives the place and writes numbered contact sheets to `<dir>/sheets/`. Have Claude (or yourself) write `<dir>/sheets/words.json` as `{"<number>": "<scene word>"}`, then `curate.py label --out <dir>`. Contact sheets sent to a model leave your machine.
+- **Rename** on the review page changes one stack's scene word. Names are saved in `<dir>/labels.json` by photo, so they survive re-numbering.
 - `run` builds stacks once; later runs keep labels and manual edits. Delete `<dir>/stacks.json` to rebuild.
 - Person/posing detection is not part of `run`.
 

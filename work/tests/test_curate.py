@@ -316,3 +316,47 @@ def test_raw_wins_over_its_pair_and_other_duplicates_are_refused(tmp_path, monke
     (tmp_path / "b.JPG").touch()
     with pytest.raises(SystemExit):
         curate.find_photos()
+
+
+def test_labels_follow_photos_and_are_safe_for_file_names(tmp_path, monkeypatch):
+    import json
+    import curate
+
+    monkeypatch.setattr(curate, "WORK", tmp_path)
+    (tmp_path / "stacks.json").write_text(json.dumps([
+        {"id": 0, "label": "goereme", "place": "Goereme", "scene": "", "photos": ["a", "b"]},
+        {"id": 1, "label": "goereme-burst", "place": "Goereme", "scene": "burst", "photos": ["c"]},
+    ]))
+    assert curate.set_label("0", "b", "../Hot Air/Balloon") == "goereme-hot-air-balloon"
+    assert curate.set_label(1, "c", "rocks") == "goereme-rocks-burst"  # marker kept
+    for stack, stem, word in (("0", "c", "x"), ("9", "a", "x"), ("0", "a", "///")):
+        with pytest.raises(ValueError):
+            curate.set_label(stack, stem, word)
+
+    labels = json.loads((tmp_path / "labels.json").read_text())
+    renumbered = [{"id": 7, "label": "goereme", "place": "Goereme", "scene": "", "photos": ["b", "a"]}]
+    curate.apply_labels(renumbered, labels)
+    assert renumbered[0]["label"] == "goereme-hot-air-balloon"
+
+
+def test_sheets_then_words_label_the_stacks(tmp_path, monkeypatch):
+    import json
+    import curate
+
+    monkeypatch.setattr(curate, "WORK", tmp_path)
+    monkeypatch.setattr(curate, "THUMBS", tmp_path)
+    monkeypatch.setattr(curate, "review_cmd", lambda: None)
+    for n in ("a", "b"):
+        Image.new("RGB", (160, 160), "red").save(tmp_path / f"{n}.jpg")
+    (tmp_path / "stacks.json").write_text(json.dumps([
+        {"id": 0, "label": "", "photos": ["a"], "suggestion": "a"},
+        {"id": 1, "label": "", "photos": ["b"], "suggestion": "b"},
+    ]))
+    curate.sheets_cmd()
+    assert (tmp_path / "sheets" / "sheet-1.jpg").exists()
+    (tmp_path / "sheets" / "words.json").write_text(json.dumps({"1": "Food"}))
+    curate.label_cmd()
+    assert [s["label"] for s in json.loads((tmp_path / "stacks.json").read_text())] == ["", "food"]
+    (tmp_path / "sheets" / "words.json").write_text(json.dumps({"5": "x"}))
+    with pytest.raises(SystemExit):
+        curate.label_cmd()

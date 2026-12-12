@@ -45,7 +45,9 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 
 **Published metadata:** decided — no per-project metadata on GitHub. `people.json`, `posing.json`, `original_labels.json` were removed from all history (2026-12-12); they exist only locally and are gitignored.
 
-**Labels (decided, not built):** Claude labels each stack from a thumbnail (user OKs thumbnails going to the model); the labels are used in export file names too.
+**Labels (built):** `run`/`sheets` write numbered contact sheets to `<out>/sheets/`; Claude writes `sheets/words.json`; `label` applies them; the page has Rename. Names live in `<out>/labels.json` by photo stem and are used in export names. User OKs thumbnails going to the model. The current trip keeps its hand-made labels (no relabel).
+
+**GitHub:** the old commits with per-project JSON are still reachable by ID until the repo is deleted and recreated (or GitHub Support purges them). Backup of the old history: `work/tmp/before-rewrite.bundle`.
 
 **Selection restarted:** the old `output/`, `not-chosen/`, `selected/`, `picks.json` were deleted; the page starts again from the suggestions.
 
