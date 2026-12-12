@@ -41,11 +41,11 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 
 **Done (2026-12-12, toward a skill):** `--src`/`--out`, `run` command, title from source folder, saved selections per output folder, guards (source never written, export deletes only folders it made, duplicate stems refused). Fresh-venv install + 40-photo end-to-end run passed after dropping `ultralytics` and `scikit-learn` (unused; `ultralytics` pulled OpenCV 5, which broke face detection). Posing detection is not part of `run`.
 
-**Since (2026-12-12):** review page has a stack list on the right (thumbnail = top suggestion, selected/total, place headers in time order, current-row highlight) and reloads at the top. RAW+JPG/HEIC pairs use the RAW. Added root `README.md` and `LICENSE` (MIT). Code is on GitHub: `origin` = https://github.com/isramv74/Cull (public), pushed up to `a7d0e0b`; later commits need a push.
+**Since (2026-12-12):** review page has a stack list on the right (thumbnail = top suggestion, selected/total, place headers in time order, current-row highlight) and reloads at the top. RAW+JPG/HEIC pairs use the RAW. Added root `README.md` and `LICENSE` (MIT). Code is on GitHub: `origin` = https://github.com/isramv74/Cull (public).
 
-**Published metadata:** `work/people.json`, `posing.json`, `original_labels.json`, `HANDOFF.md`, `design.md` are in the public repo (no photos or GPS). The user has not yet decided whether to remove them.
+**Published metadata:** decided — no per-project metadata on GitHub. `people.json`, `posing.json`, `original_labels.json` were removed from all history (2026-12-12); they exist only locally and are gitignored.
 
-**Labels (to discuss):** `run` gives place names only; scene words were hand-made for this trip.
+**Labels (decided, not built):** Claude labels each stack from a thumbnail (user OKs thumbnails going to the model); the labels are used in export file names too.
 
 **Selection restarted:** the old `output/`, `not-chosen/`, `selected/`, `picks.json` were deleted; the page starts again from the suggestions.
 
@@ -115,5 +115,5 @@ Goal: a day-to-day, runnable tool — not a one-shot script for this trip.
 ## Git / repo state
 
 - Branch: `master` (user's explicit choice, no worktree).
-- Commits: see `git log`. Everything in `work/` except `original_labels.json`, `people.json`, `posing.json`, `tests/`, and the design/plan files is gitignored (thumbs, features, stacks, review, picks, output, not-chosen, venv, model).
+- Commits: see `git log`. Generated and per-project files in `work/` are gitignored, including `original_labels.json`, `people.json`, `posing.json` (thumbs, features, stacks, review, picks, output, not-chosen, venv, model).
 - Ledger: `.superpowers/sdd/2026-11-26-curation/progress.md` (gitignored) — has the rulings; treat the last entry as current state.
