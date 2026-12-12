@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Written:** 2026-11-26 · **Updated:** 2026-12-03 · **Repo:** `Cull-v1` · **State:** Tasks 1–5 built; export run on 632 picks (suggestions only); review finding 1 fixed, 2–6 open
+**Written:** 2026-11-26 · **Updated:** 2026-12-03 · **Repo:** `Cull-v1` · **State:** Tasks 1–5 built; export run on 632 picks (suggestions only); review findings 1–5 fixed, 6 (minor) open
 
 ## Where this stands
 
@@ -30,12 +30,14 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 
 **Whole-branch review (2026-12-12, ponytail-review of `curate.py`)** — verdict: fix 1 before real picking.
 1. ✅ **Picks lost on reload** — fixed: selections save to `localStorage` (key `cull-picks`, by stem) on every change and restore on load; first visit keeps the suggested defaults. Checked in headless Chrome (none → 632, saved one → 1, saved empty → 0).
-2. **Any website can make photos open** — `serve_cmd` `do_GET` (`/open`) has no origin check (POST does). Fix: 403 unless `Sec-Fetch-Site == same-origin`. Matters if the screen is shared.
-3. **Rating formula written twice** — `score_stack` and `quality_levels` both hold 0.5/0.3/0.2. Fix: `quality_levels` calls `score_stack` on all photos (≈ −8 lines).
-4. **Review page untested** — one test: build the page from a tiny `stacks.json`; assert each cell's `data-stack` and that suggested cells start `picked`.
-5. (nice) Half-written thumbnails/analysis images are never retried, and the 1600px cache ignores a size change. Write to a temp name and rename.
+2. ✅ fixed — **Any website can make photos open** — `serve_cmd` `do_GET` (`/open`) has no origin check (POST does). Fix: 403 unless `Sec-Fetch-Site == same-origin`. Matters if the screen is shared.
+3. ✅ fixed — **Rating formula written twice** — `score_stack` and `quality_levels` both hold 0.5/0.3/0.2. Fix: `quality_levels` calls `score_stack` on all photos (≈ −8 lines).
+4. ✅ fixed — **Review page untested** — one test: build the page from a tiny `stacks.json`; assert each cell's `data-stack` and that suggested cells start `picked`.
+5. ✅ fixed — (nice) Half-written thumbnails/analysis images are never retried, and the 1600px cache ignores a size change. Write to a temp name and rename.
 6. (nice) `import json` repeated 11× inside functions; one top import (keep `cv2`/`reverse_geocoder` lazy). Lean total ≈ −18 lines.
 Not checked: page JS in a real browser; whether exported images are the right way up. Also: the first export (632 picks) was the untouched suggestions, so no real edits have been made yet.
+
+**Latest export (2026-12-12):** the user's own 15 picks (13 stacks) → `work/output/1000–1014`, 1,927 in `work/not-chosen/`; the user says it looks good.
 
 **Not done**
 - **Sideways photos:** some source photos have no EXIF orientation tag and show rotated; Haar misses those faces. Needs a look at the source metadata before fixing.

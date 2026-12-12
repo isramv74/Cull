@@ -23,18 +23,21 @@ def find_photos():
     return sorted(p for p in SRC.iterdir() if p.suffix.upper() in PHOTO_EXTS)
 
 
+def sips_jpeg(src, out, *resize):
+    """Convert to a temp name and rename, so a killed run never leaves a half-written image that gets skipped."""
+    part = out.with_name(out.name + ".part")
+    subprocess.run(["sips", "-s", "format", "jpeg", *resize, str(src), "--out", str(part)],
+                   check=True, capture_output=True)
+    part.replace(out)
+
+
 def thumbnails():
     photos = find_photos()
     THUMBS.mkdir(exist_ok=True)
     todo = [p for p in photos if not (THUMBS / (p.stem + ".jpg")).exists()]
 
     def one(src):
-        out = THUMBS / (src.stem + ".jpg")
-        subprocess.run(
-            ["sips", "-s", "format", "jpeg", "-z", "160", "160",
-             str(src), "--out", str(out)],
-            check=True, capture_output=True,
-        )
+        sips_jpeg(src, THUMBS / (src.stem + ".jpg"), "-z", "160", "160")
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         list(ex.map(one, todo))
@@ -228,13 +231,7 @@ def rank_levels(ordered):
 def quality_levels(names, features):
     """Overall technical rating 0-5 per photo: the rank weights (sharpness, exposure, saturation)
     applied across the whole library, then quintiles. Technical only: it can't judge content or composition."""
-    def minmax(vals):
-        lo, hi = min(vals), max(vals)
-        return [(v - lo) / (hi - lo) if hi > lo else 1.0 for v in vals]
-    sharp = minmax([features[n]["laplacian"] for n in names])
-    sat = minmax([features[n]["saturation"] for n in names])
-    scores = {n: 0.5 * a + 0.3 * (1 - min(1, abs(features[n]["brightness"] - 0.5) * 2)) + 0.2 * b
-              for n, a, b in zip(names, sharp, sat)}
+    scores = dict(score_stack([{**features[n], "name": n} for n in names]))  # same formula as the suggestions
     by_score = sorted(names, key=lambda n: scores[n])
     return rank_levels(by_score)
 
@@ -536,7 +533,8 @@ def export_cmd():
     print(f"export: {len(picked)} exported to work/output, {not_chosen} copied to work/not-chosen, {len(paths)} total")
 
 
-ANALYSIS = WORK / "analysis"  # 1600px copies for face detection (thumbnails are too small)
+ANALYSIS_PX = 1600  # longest edge of the face-detection copies (thumbnails are too small)
+ANALYSIS = WORK / "analysis" / str(ANALYSIS_PX)  # size in the path: changing it never reuses old copies
 MODELS = WORK / "models"      # OpenCV Haar cascades (BSD licence)
 
 
@@ -552,12 +550,11 @@ def smile_level(mouth_roi, fw, smile):
 
 
 def analysis_images():
-    ANALYSIS.mkdir(exist_ok=True)
+    ANALYSIS.mkdir(parents=True, exist_ok=True)
     todo = [p for p in find_photos() if not (ANALYSIS / (p.stem + ".jpg")).exists()]
 
-    def one(src):  # sips -Z: longest edge to 1600, aspect kept
-        subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "1600", str(src),
-                        "--out", str(ANALYSIS / (src.stem + ".jpg"))], check=True, capture_output=True)
+    def one(src):  # sips -Z: longest edge, aspect kept
+        sips_jpeg(src, ANALYSIS / (src.stem + ".jpg"), "-Z", str(ANALYSIS_PX))
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         list(ex.map(one, todo))
@@ -736,6 +733,8 @@ def serve_cmd(port=8765):
             url = urlparse(self.path)
             if url.path != "/open":
                 return super().do_GET()
+            if self.headers.get("Sec-Fetch-Site") != "same-origin":  # else any website could pop photos open
+                return self.send_error(403)
             stem = parse_qs(url.query).get("stem", [""])[0]
             if stem not in photos:
                 return self.send_error(404)

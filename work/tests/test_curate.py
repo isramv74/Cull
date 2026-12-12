@@ -216,3 +216,62 @@ def test_suggest_many_one_per_group_extra_for_big_group():
     scores = {f"a{i}": i for i in range(12)} | {"b0": 0.1}
     hashes = {f"a{i}": 0 for i in range(12)} | {"b0": (1 << 64) - 1}
     assert suggest_many(scores, hashes) == ["a11", "a10", "b0"]  # ceil(12/10)=2 from the big group, 1 from b0
+
+
+def test_review_page_cells_carry_stack_ids_and_suggested_start_picked(tmp_path, monkeypatch):
+    import json
+    import re
+    import curate
+
+    feat = {"laplacian": 1.0, "brightness": 0.5, "saturation": 0.5, "hash": 0}
+    monkeypatch.setattr(curate, "WORK", tmp_path)
+    monkeypatch.setattr(curate, "find_photos", lambda: [])
+    (tmp_path / "features.json").write_text(json.dumps({n: feat for n in "abcd"}))
+    (tmp_path / "times.json").write_text(json.dumps({n: None for n in "abcd"}))
+    (tmp_path / "stacks.json").write_text(json.dumps([
+        {"id": 0, "label": "x", "photos": ["a", "b"], "suggestion": "a", "suggestions": ["a"]},
+        {"id": 1, "label": "y", "photos": ["c"], "suggestion": "c"},
+        {"id": 2, "label": "z", "photos": ["d"], "suggestion": "d"},
+    ]))
+    curate.review_cmd()
+
+    html = (tmp_path / "review.html").read_text()
+    cells = re.findall(r'class="cell([^"]*)" data-stack="(\d+)"><img src="thumbs/(\w)\.jpg"', html)
+    assert {(sid, name) for _, sid, name in cells} == {("0", "a"), ("0", "b"), ("1", "c"), ("2", "d")}
+    picked = {name for cls, _, name in cells if "picked" in cls}
+    assert "a" in picked and "b" not in picked
+    assert picked & {"c", "d"}  # the solo section suggests at least one of the look-alike solos
+    assert html.count('class="solo-group"') == 1
+
+
+def test_open_only_from_own_page(tmp_path, monkeypatch):
+    import socket
+    import threading
+    import time
+    import urllib.error
+    import urllib.request
+    import curate
+
+    opened = []
+    monkeypatch.setattr(curate, "find_photos", lambda: [tmp_path / "a.JPG"])
+    monkeypatch.setattr(curate.subprocess, "run", lambda cmd, **k: opened.append(cmd))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    threading.Thread(target=curate.serve_cmd, args=(port,), daemon=True).start()
+
+    def status(headers):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/open?stem=a", headers=headers)
+        for _ in range(50):
+            try:
+                return urllib.request.urlopen(req).status
+            except urllib.error.HTTPError as e:
+                return e.code
+            except urllib.error.URLError:
+                time.sleep(0.1)  # server not listening yet
+
+    assert status({}) == 403
+    assert status({"Sec-Fetch-Site": "cross-site"}) == 403
+    assert opened == []
+    assert status({"Sec-Fetch-Site": "same-origin"}) == 204
+    assert len(opened) == 1
