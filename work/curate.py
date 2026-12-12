@@ -265,19 +265,20 @@ HTML_HEAD = """<!DOCTYPE html>
   .face { position: absolute; top: 28px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; }
   .rate { position: absolute; top: 52px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
-  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2d6a4f; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
+  #toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #2d6a4f; color: #fff; font-size: 1.2em; font-weight: bold; padding: 16px 28px; border-radius: 10px; box-shadow: 0 4px 20px #000a; opacity: 0; transition: opacity .3s; z-index: 20; pointer-events: none; }
+  #toast.err { background: #c1121f; }
 </style>
 </head>
 <body>
 <h1>Turkey Photobook — pick one per stack</h1>
-<p>Click thumbnails to pick them (multi-select per stack — pick more than one if a stack is off). Suggested picks (the best of each look-alike group, a few more in big groups) are marked <b>suggested</b>. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
+<p>Click thumbnails to pick them (multi-select per stack — pick more than one if a stack is off). Suggested photos (the best of each look-alike group, a few more in big groups) are marked <b>suggested</b> and start selected; click to deselect. Then click "Copy picks JSON" and paste it into <code>work/picks.json</code>.</p>
 <div class="bar"><select id="sort" style="margin-right:8px;padding:9px;font-size:1em">
   <option value="time:asc">Chronological (first photo)</option>
   <option value="count:desc">Most photos first</option>
   <option value="label:asc">Label A–Z</option>
   <option value="sharp:desc">Sharpest suggestion first</option>
   <option value="sharp:asc">Softest suggestion first</option>
-</select><button id="clearall" style="background:#9d4edd">Clear all</button> <button id="copysel">Copy selected thumbnails (0)</button> <button id="copy">Copy picks JSON</button></div>
+</select><b id="total" style="margin-right:12px"></b><button id="selsug">Select suggested</button> <button id="clearall" style="background:#9d4edd">Clear all</button> <button id="copysel">Copy selected thumbnails (0)</button> <button id="copy">Copy picks JSON</button></div>
 <div id="toast">Copied!</div>
 """
 
@@ -304,20 +305,38 @@ document.getElementById('sort').addEventListener('change', e => {
     secs.forEach(s => box.appendChild(s));
   });
 });
-function toast(msg) {
+function toast(msg, isErr) {
   const t = document.getElementById('toast');
   t.textContent = msg;
+  t.classList.toggle('err', !!isErr);
   t.style.opacity = 1;
-  setTimeout(() => t.style.opacity = 0, 2200);
+  clearTimeout(t.timer);
+  t.timer = setTimeout(() => t.style.opacity = 0, 3500);
 }
 function updateSelCount() {
+  let total = 0;
+  document.querySelectorAll('section').forEach(sec => {
+    const n = sec.querySelectorAll('.cell.picked').length;
+    total += n;
+    sec.querySelector('.cnt').textContent = `· ${n} selected`;
+  });
+  document.getElementById('total').textContent = `Selected: ${total} of ${document.querySelectorAll('.cell').length}`;
   document.getElementById('copysel').textContent = `Copy selected thumbnails (${document.querySelectorAll('.cell.picked').length})`;
 }
 document.querySelectorAll('.cell').forEach(c => c.addEventListener('click', updateSelCount));
+updateSelCount();  // suggested photos start selected
 document.querySelectorAll('.sel-all').forEach(btn => btn.addEventListener('click', () => {
   btn.closest('section').querySelectorAll('.cell').forEach(c => c.classList.add('picked'));
   updateSelCount();
 }));
+document.querySelectorAll('.sel-sug').forEach(btn => btn.addEventListener('click', () => {
+  btn.closest('section').querySelectorAll('.cell.suggest').forEach(c => c.classList.add('picked'));
+  updateSelCount();
+}));
+document.getElementById('selsug').addEventListener('click', () => {
+  document.querySelectorAll('.cell.suggest').forEach(c => c.classList.add('picked'));
+  updateSelCount();
+});
 document.querySelectorAll('.clr').forEach(btn => btn.addEventListener('click', () => {
   btn.closest('section').querySelectorAll('.cell').forEach(c => c.classList.remove('picked'));
   updateSelCount();
@@ -340,7 +359,13 @@ document.getElementById('copy').addEventListener('click', () => {
   document.querySelectorAll('.cell.picked').forEach(c => {  // cells carry their stack id (solo photos share one section)
     (picks[c.dataset.stack] = picks[c.dataset.stack] || []).push(c.querySelector('img').dataset.name);
   });
-  navigator.clipboard.writeText(JSON.stringify(picks, null, 2)).then(() => toast('Copied picks JSON'));
+  const n = Object.values(picks).reduce((a, v) => a + v.length, 0);
+  const btn = document.getElementById('copy');
+  navigator.clipboard.writeText(JSON.stringify(picks, null, 2)).then(() => {
+    toast(`✓ Copied ${n} picks from ${Object.keys(picks).length} stacks`);
+    btn.textContent = '✓ Copied!';
+    setTimeout(() => btn.textContent = 'Copy picks JSON', 2000);
+  }).catch(() => toast('Copy failed: clipboard blocked', true));
 });
 </script>
 </body>
@@ -374,7 +399,7 @@ def review_cmd():
     quality = quality_levels(names, features)  # 📸 1-5 overall technical rating, every photo
 
     def cell(name, sug, stack_id):
-        suggest = " suggest" if sug else ""
+        suggest = " suggest picked" if sug else ""  # suggested photos start selected
         badge = '<span class="badge">suggested</span>' if sug else ""
         lvl = sharp_level[name]
         stars = f'<span class="stars" title="sharpness {lvl}/5">{"✨" * lvl}</span>'
@@ -393,8 +418,8 @@ def review_cmd():
         sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
                 f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}"')
-        return (f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])})'
-                f' <button class="sel-all">Select all</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
+        return (f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])}) <span class="cnt"></span>'
+                f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
 
     def solo_section(solos):
         """All one-photo stacks in one grid (chronological); suggestions come from suggest_many across them."""
@@ -402,8 +427,8 @@ def review_cmd():
         scores = dict(score_stack(feats))
         suggested = set(suggest_many(scores, {n: features[n]["hash"] for n in scores}))
         cells = [cell(st["photos"][0], st["photos"][0] in suggested, st["id"]) for st in solos]
-        return (f'<section class="solo-group"><h2 style="color:#aaa">Solo photos ({len(solos)}) — no similar photos, grouped together'
-                f' <button class="sel-all">Select all</button> <button class="clr">Clear</button></h2>'
+        return (f'<section class="solo-group"><h2 style="color:#aaa">Solo photos ({len(solos)}) — no similar photos, grouped together <span class="cnt"></span>'
+                f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2>'
                 f'<div class="grid">{"".join(cells)}</div></section>')
 
     body = ['<div id="normal">', *(section(s) for s in normal), '</div>']

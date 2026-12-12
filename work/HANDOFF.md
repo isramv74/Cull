@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Written:** 2026-11-26 · **Updated:** 2026-12-03 · **Repo:** `Cull-v1` · **State:** Tasks 1–5 built; waiting on the user's picks
+**Written:** 2026-11-26 · **Updated:** 2026-12-03 · **Repo:** `Cull-v1` · **State:** Tasks 1–5 built; export run on 632 picks; whole-branch review next
 
 ## Where this stands
 
@@ -26,8 +26,9 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 - Manual edits in `stacks.json`: stack 18 → `eminoenue-food`; stack 254 suggestion → 1870.
 - Tests: 17 passing. `work/requirements.txt` added (not yet tested in a fresh venv).
 
+**Done (2026-12-12):** review page preselects suggested photos, has Select suggested, per-group and grand-total counters, and a visible copy banner. Export ran on real data: 632 picks (the suggestions, 566 HEIC / 65 ARW / 1 JPG) → `work/output/`, 1,310 → `work/not-chosen/`, 1,942 total; sizes spot-checked, images not eyeballed.
+
 **Not done**
-- **User's picks** — `work/picks.json` does not exist yet. Export has not been run on real data.
 - **Sideways photos:** some source photos have no EXIF orientation tag and show rotated; Haar misses those faces. Needs a look at the source metadata before fixing.
 
 ## Agreements (decided with the user)
@@ -47,7 +48,6 @@ Tasks 1–5 of `work/plans/2026-11-26-curation.md` are built. Export is implemen
 
 ## Missing / open
 
-- **Picks and export:** no real picks yet; export is unverified on real data.
 - **Browser behaviour is not automated.** Only static checks and screenshots so far. Copy-selected, double-click and clear-all have not been clicked in a browser by me.
 - **🥹 accuracy is unvalidated.** Haar smile is weak, and the tighter rules dropped the badge from 1870 in stack 254 (a similar-sized person sits beside it). The user's preference for 1870 is only a manual suggestion override.
 - **Manual edits are fragile.** Stack 18's label and stack 254's suggestion live only in `stacks.json` (git-ignored). `rank` and `bursts` will reset suggestions. No overrides file exists yet.
