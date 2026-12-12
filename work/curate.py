@@ -313,7 +313,9 @@ function toast(msg, isErr) {
   clearTimeout(t.timer);
   t.timer = setTimeout(() => t.style.opacity = 0, 3500);
 }
+const KEY = 'cull-picks';  // selections survive reloads: saved by stem, so they also survive regenerating the page
 function updateSelCount() {
+  localStorage.setItem(KEY, JSON.stringify([...document.querySelectorAll('.cell.picked img')].map(i => i.dataset.name)));
   let total = 0;
   document.querySelectorAll('section').forEach(sec => {
     const n = sec.querySelectorAll('.cell.picked').length;
@@ -324,7 +326,12 @@ function updateSelCount() {
   document.getElementById('copysel').textContent = `Copy selected thumbnails (${document.querySelectorAll('.cell.picked').length})`;
 }
 document.querySelectorAll('.cell').forEach(c => c.addEventListener('click', updateSelCount));
-updateSelCount();  // suggested photos start selected
+const saved = JSON.parse(localStorage.getItem(KEY) || 'null');  // null = first visit: keep the suggested defaults
+if (saved) {
+  const keep = new Set(saved);
+  document.querySelectorAll('.cell').forEach(c => c.classList.toggle('picked', keep.has(c.querySelector('img').dataset.name)));
+}
+updateSelCount();
 document.querySelectorAll('.sel-all').forEach(btn => btn.addEventListener('click', () => {
   btn.closest('section').querySelectorAll('.cell').forEach(c => c.classList.add('picked'));
   updateSelCount();
