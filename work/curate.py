@@ -280,20 +280,23 @@ HTML_HEAD = """<!DOCTYPE html>
 <meta charset="utf-8">
 <title>__TITLE__ — photo review</title>
 <style>
-  body { background: #141414; color: #eee; font-family: -apple-system, sans-serif; margin: 0; padding: 20px; }
+  body { background: #141414; color: #eee; font-family: -apple-system, sans-serif; margin: 0; padding: 76px 260px 20px 20px; }
   h1 { font-size: 1.4em; }
-  .bar { position: fixed; top: 12px; right: 12px; z-index: 10; }
+  .bar { position: fixed; top: 0; left: 0; right: 0; padding: 12px; text-align: right; background: #141414; z-index: 10; }
   button { background: #2d6a4f; color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; font-size: 1em; cursor: pointer; }
   button:hover { background: #40916c; }
-  section { margin: 28px 0; padding: 16px; background: #1e1e1e; border-radius: 10px; }
+  section { scroll-margin-top: 70px; margin: 28px 0; padding: 16px; background: #1e1e1e; border-radius: 10px; }
   h2 { font-size: 1.05em; margin: 0 0 12px; color: #ffd166; }
+  #nav { position: fixed; top: 70px; right: 0; bottom: 0; width: 236px; overflow-y: auto; padding: 4px 8px; background: #1a1a1a; }
+  #nav button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; background: none; padding: 5px 6px; font-size: 0.8em; }
+  #nav button:hover { background: #2d6a4f; }
   .grid { display: flex; flex-wrap: wrap; gap: 10px; }
   .cell { position: relative; cursor: pointer; border-radius: 6px; overflow: hidden; border: 2px solid transparent; }
   .cell img { width: 160px; height: 160px; object-fit: cover; display: block; }
   .cell.suggest { border-color: #457b9d; }
   .cell.picked { border-color: #ffd166; box-shadow: 0 0 0 3px #ffd166; }
   .badge { position: absolute; top: 4px; left: 4px; background: #457b9d; color: #fff; font-size: 0.65em; padding: 2px 6px; border-radius: 4px; }
-  .sel-all, .clr { font-size: 0.6em; padding: 4px 10px; margin-left: 6px; vertical-align: middle; }
+  .sel-all, .sel-sug, .clr { font-size: 0.6em; padding: 4px 10px; margin-left: 6px; vertical-align: middle; }
   .clr { background: #6c757d; }
   .clr:hover { background: #868e96; }
   .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
@@ -315,6 +318,7 @@ HTML_HEAD = """<!DOCTYPE html>
   <option value="sharp:asc">Softest suggestion first</option>
 </select><b id="total" style="margin-right:12px"></b><button id="selsug">Select suggested</button> <button id="clearall" style="background:#9d4edd">Clear all</button> <button id="copysel">Copy selected thumbnails (0)</button> <button id="copy">Copy picks JSON</button></div>
 <div id="toast">Copied!</div>
+<nav id="nav" aria-label="Stacks"></nav>
 """
 
 HTML_FOOT = """<script>
@@ -338,6 +342,7 @@ document.getElementById('sort').addEventListener('change', e => {
       return dir === 'desc' ? -c : c;
     });
     secs.forEach(s => box.appendChild(s));
+    secs.forEach(s => document.getElementById('nav').appendChild(s.navBtn));
   });
 });
 function toast(msg, isErr) {
@@ -356,11 +361,22 @@ function updateSelCount() {
     const n = sec.querySelectorAll('.cell.picked').length;
     total += n;
     sec.querySelector('.cnt').textContent = `· ${n} selected`;
+    sec.navBtn.lastChild.textContent = `${n}/${sec.querySelectorAll('.cell').length}`;
   });
   document.getElementById('total').textContent = `Selected: ${total} of ${document.querySelectorAll('.cell').length}`;
   document.getElementById('copysel').textContent = `Copy selected thumbnails (${document.querySelectorAll('.cell.picked').length})`;
 }
 document.querySelectorAll('.cell').forEach(c => c.addEventListener('click', updateSelCount));
+history.scrollRestoration = 'manual';  // a refresh starts at the top of the page
+scrollTo(0, 0);
+document.querySelectorAll('section').forEach(sec => {
+  const btn = sec.navBtn = document.createElement('button');
+  const name = document.createElement('span');
+  name.textContent = sec.dataset.stack ? `#${sec.dataset.stack} ${sec.dataset.label}` : 'Solo photos';
+  btn.append(name, document.createElement('span'));
+  btn.addEventListener('click', () => sec.scrollIntoView());
+  document.getElementById('nav').appendChild(btn);
+});
 const saved = JSON.parse(localStorage.getItem(KEY) || 'null');  // null = first visit: keep the suggested defaults
 if (saved) {
   const keep = new Set(saved);
