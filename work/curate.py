@@ -288,7 +288,13 @@ HTML_HEAD = """<!DOCTYPE html>
   section { scroll-margin-top: 70px; margin: 28px 0; padding: 16px; background: #1e1e1e; border-radius: 10px; }
   h2 { font-size: 1.05em; margin: 0 0 12px; color: #ffd166; }
   #nav { position: fixed; top: 70px; right: 0; bottom: 0; width: 236px; overflow-y: auto; padding: 4px 8px; background: #1a1a1a; }
-  #nav button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; background: none; padding: 5px 6px; font-size: 0.8em; }
+  #nav .place { color: #ffd166; font-size: 0.75em; font-weight: bold; text-transform: uppercase; margin: 12px 6px 4px; }
+  #nav img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; flex: none; }
+  #nav span { flex: 1; overflow-wrap: anywhere; }
+  #nav small { display: block; color: #aaa; }
+  #nav button.current { background: #2d6a4f; }
+  #nav button.current small { color: #fff; }
+  #nav button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; padding: 5px 6px; font-size: 0.8em; }
   #nav button:hover { background: #2d6a4f; }
   .grid { display: flex; flex-wrap: wrap; gap: 10px; }
   .cell { position: relative; cursor: pointer; border-radius: 6px; overflow: hidden; border: 2px solid transparent; }
@@ -342,8 +348,8 @@ document.getElementById('sort').addEventListener('change', e => {
       return dir === 'desc' ? -c : c;
     });
     secs.forEach(s => box.appendChild(s));
-    secs.forEach(s => document.getElementById('nav').appendChild(s.navBtn));
   });
+  renderNav();
 });
 function toast(msg, isErr) {
   const t = document.getElementById('toast');
@@ -361,7 +367,7 @@ function updateSelCount() {
     const n = sec.querySelectorAll('.cell.picked').length;
     total += n;
     sec.querySelector('.cnt').textContent = `· ${n} selected`;
-    sec.navBtn.lastChild.textContent = `${n}/${sec.querySelectorAll('.cell').length}`;
+    sec.navBtn.querySelector('small').textContent = `${n}/${sec.querySelectorAll('.cell').length}`;
   });
   document.getElementById('total').textContent = `Selected: ${total} of ${document.querySelectorAll('.cell').length}`;
   document.getElementById('copysel').textContent = `Copy selected thumbnails (${document.querySelectorAll('.cell.picked').length})`;
@@ -371,12 +377,47 @@ history.scrollRestoration = 'manual';  // a refresh starts at the top of the pag
 scrollTo(0, 0);
 document.querySelectorAll('section').forEach(sec => {
   const btn = sec.navBtn = document.createElement('button');
-  const name = document.createElement('span');
-  name.textContent = sec.dataset.stack ? `#${sec.dataset.stack} ${sec.dataset.label}` : 'Solo photos';
-  btn.append(name, document.createElement('span'));
+  const img = document.createElement('img');
+  img.src = `thumbs/${encodeURIComponent(sec.dataset.thumb)}.jpg`;
+  img.alt = '';
+  img.loading = 'lazy';
+  const text = document.createElement('span');
+  text.append(sec.dataset.stack ? `#${sec.dataset.stack} ${sec.dataset.label}` : 'Solo photos', document.createElement('small'));
+  btn.append(img, text);
   btn.addEventListener('click', () => sec.scrollIntoView());
-  document.getElementById('nav').appendChild(btn);
 });
+let current;
+function markCurrent() {  // the last section whose top has passed under the top bar
+  const secs = [...document.querySelectorAll('section')];
+  const sec = secs.filter(s => s.getBoundingClientRect().top <= 90).pop() || secs[0];
+  if (!sec || sec.navBtn === current) return;
+  current?.classList.remove('current');
+  current?.removeAttribute('aria-current');
+  current = sec.navBtn;
+  current.classList.add('current');
+  current.setAttribute('aria-current', 'true');
+  current.scrollIntoView({block: 'nearest'});
+}
+function renderNav() {
+  const chronological = document.getElementById('sort').value === 'time:asc';  // place headers only make sense in time order
+  let place;
+  const items = [];
+  document.querySelectorAll('section').forEach(sec => {
+    if (chronological && sec.dataset.place && sec.dataset.place !== place) {
+      place = sec.dataset.place;
+      const head = document.createElement('div');
+      head.className = 'place';
+      head.textContent = place;
+      items.push(head);
+    }
+    items.push(sec.navBtn);
+  });
+  document.getElementById('nav').replaceChildren(...items);
+  markCurrent();
+}
+document.getElementById('sort').value = 'time:asc';  // the page is generated in this order
+addEventListener('scroll', () => requestAnimationFrame(markCurrent), {passive: true});
+renderNav();
 const saved = JSON.parse(localStorage.getItem(KEY) || 'null');  // null = first visit: keep the suggested defaults
 if (saved) {
   const keep = new Set(saved);
@@ -474,7 +515,8 @@ def review_cmd():
         cells = [cell(n, n in suggested, stack["id"]) for n in stack["photos"]]
         sharp = features[stack["suggestion"]]["laplacian"] if stack["suggestion"] else 0
         data = (f'data-stack="{stack["id"]}" data-time="{stack_time(stack)}" '
-                f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}"')
+                f'data-count="{len(stack["photos"])}" data-label="{escape(stack["label"])}" data-sharp="{sharp}" '
+                f'data-place="{escape(stack.get("place") or "")}" data-thumb="{escape(stack["suggestion"] or stack["photos"][0])}"')
         return (f'<section {data}><h2>#{stack["id"]} — {escape(stack["label"])} ({len(stack["photos"])}) <span class="cnt"></span>'
                 f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
 
@@ -484,7 +526,8 @@ def review_cmd():
         scores = dict(score_stack(feats))
         suggested = set(suggest_many(scores, {n: features[n]["hash"] for n in scores}))
         cells = [cell(st["photos"][0], st["photos"][0] in suggested, st["id"]) for st in solos]
-        return (f'<section class="solo-group"><h2 style="color:#aaa">Solo photos ({len(solos)}) — no similar photos, grouped together <span class="cnt"></span>'
+        thumb = next((n for n in scores if n in suggested), next(iter(scores)))
+        return (f'<section class="solo-group" data-thumb="{escape(thumb)}"><h2 style="color:#aaa">Solo photos ({len(solos)}) — no similar photos, grouped together <span class="cnt"></span>'
                 f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2>'
                 f'<div class="grid">{"".join(cells)}</div></section>')
 
