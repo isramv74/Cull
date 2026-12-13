@@ -9,7 +9,7 @@
 - Rules from the user: every batch starts from scratch (no comparing with or carrying over from earlier sets); long commands get a time limit and visible progress.
 - Proposed, not yet approved: (1) progress counts inside each stage, (2) a quick check of the folder listing what will be skipped, (3) convert each photo once (make the thumbnail from the 1600px copy). Capture times in `episodes_cmd` are also read one at a time.
 - Found today, not fixed: contact sheets show portrait photos sideways (`sheets_cmd` ignores the EXIF orientation tag; `ImageOps.exif_transpose` should fix it), and thumbnails are forced to 160×160, so they are stretched.
-- No code changed today after the last commit; tests were not rerun. This file is not committed.
+- No code changed today after the last commit; tests were not rerun.
 - No review server is running.
 
 ## Where this stands
