@@ -1,6 +1,6 @@
 # Photo Cull — Photobook stacking pipeline
 
-Given a folder of trip photos (and videos), this tool clusters the photos into scene-based stacks, ranks photos within each stack, lets a human pick one (or more) per stack in an HTML review page, and exports the picks as JPGs for a photobook.
+Given a folder of trip photos (and videos), this tool clusters the photos into scene-based stacks, ranks photos within each stack, lets a human pick one (or more) per stack in an HTML review page, and copies the picked originals out for a photobook.
 
 Project history and current state are in [HANDOFF.md](HANDOFF.md). Run all commands from the repo root.
 
@@ -16,7 +16,7 @@ work/.venv/bin/python work/curate.py export --out <dir>                     # <d
 
 - `--out` defaults to ``. `--src` is remembered in `<dir>/source.txt`; one output folder belongs to one source.
 - The source folder is never written to, and `--src` and `--out` may not contain each other.
-- Videos (MOV, MP4) and PNGs are not stacked or ranked: they are listed at the end of the review page, unselected (videos show their length, place and time; under 3 s is marked "very short"), and export copies them unchanged. A video named like a photo (a Live Photo clip) is left out.
+- Videos (MOV, MP4) and PNGs are not stacked or ranked: they are listed at the end of the review page, unselected (videos show their length, place and time; under 3 s is marked "very short"), and export treats them like photos. A video named like a photo (a Live Photo clip) is left out.
 - Photos: ARW, HEIC, JPG, JPEG. A RAW+JPG/HEIC pair counts as one photo and the RAW (ARW) is used; the other file is ignored, also by `not-chosen`. Other same-name files (HEIC+JPG) are refused.
 - Labels are `<place>-<scene>` and end up in export file names. `run` gives the place and writes numbered contact sheets to `<dir>/sheets/`. Have Claude (or yourself) write `<dir>/sheets/words.json` as `{"<number>": "<scene word>"}`, then `curate.py label --out <dir>`. Contact sheets sent to a model leave your machine.
 - **Rename** on the review page changes one stack's scene word. Names are saved in `<dir>/labels.json` by photo, so they survive re-numbering.
@@ -46,7 +46,7 @@ One file with subcommands. `run` covers `thumbnails` to `sheets` except `rank`. 
 | `merge` | Moves each solo photo into the group at the same place nearest in time, if within 15 minutes, then renumbers by date and re-ranks. `run` does it after `name`. |
 | `review` | Generates the static HTML review page (see below). |
 | `serve` | Localhost helper for the review page: double-click opens originals, copy-selected writes thumbnails to `selected/`. |
-| `export` | Reads `picks.json`, validates it against `stacks.json` (fails loudly on unknown stack/photo or duplicate pick), converts each pick to `output/<num>-<label>.jpg` (ARW/HEIC via `sips`, JPG copied as-is), and copies every unpicked original to `not-chosen/`. Regenerates both dirs each run. |
+| `export` | Reads `picks.json`, validates it against `stacks.json` (fails loudly on unknown stack/photo or duplicate pick), copies each pick unchanged to `output/<num>-<label>.<its extension>`, and copies every unpicked original to `not-chosen/`. Regenerates both dirs each run. |
 
 ## How stacks are built (the core)
 

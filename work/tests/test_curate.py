@@ -148,8 +148,9 @@ def test_export_numbers_picks_and_copies_rest(tmp_path, monkeypatch):
 
     curate.export_cmd()
 
-    out = sorted(p.name for p in (tmp_path / "work" / "output").glob("*.jpg"))
-    assert out == ["1000-mosque.jpg", "1001-mosque.jpg"]
+    out = sorted(p.name for p in (tmp_path / "work" / "output").glob("1*"))
+    assert out == ["1000-mosque.JPG", "1001-mosque.JPG"]
+    assert (tmp_path / "work" / "output" / "1000-mosque.JPG").read_bytes() == b"a"
     assert sorted(p.name for p in (tmp_path / "work" / "not-chosen").glob("*.JPG")) == ["c.JPG"]
 
 
@@ -167,7 +168,7 @@ def test_videos_and_png_are_listed_and_exported_but_not_live_clips(tmp_path, mon
     (out / "stacks.json").write_text(json.dumps([{"id": 0, "label": "x", "photos": ["a"], "suggestion": "a"}]))
     (out / "picks.json").write_text(json.dumps({"videos": ["v"], "0": ["a"]}))
     curate.export_cmd()
-    assert sorted(p.name for p in (out / "output").glob("1*")) == ["1000-x.jpg", "1001-videos.mov"]
+    assert sorted(p.name for p in (out / "output").glob("1*")) == ["1000-x.JPG", "1001-videos.MOV"]
     assert [p.name for p in (out / "not-chosen").glob("*.*") if p.name[0] != "."] == ["s.PNG"]
 
 

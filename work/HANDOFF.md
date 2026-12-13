@@ -4,7 +4,7 @@
 
 ## State
 
-The pipeline works end to end: `run` → label → `serve` → pick → `export`, plus `fixdates` for a camera with a wrong clock. Latest decisions, all built in: place names from `locations.json` when the photo folder has one; solo photos join a nearby group at the same place; videos and PNGs sit at the end of the review page; thumbnails keep their shape. It was run from scratch on a second batch of about 2,000 photos (roughly 10 minutes, excluding labelling), picks were exported, and the camera originals were corrected. A third batch is built and labelled and is waiting for the user's picks, then `export`; its review server may still be running on port 8765.
+The pipeline works end to end: `run` → label → `serve` → pick → `export`, plus `fixdates` for a camera with a wrong clock. Latest decisions, all built in: place names from `locations.json` when the photo folder has one; solo photos join a nearby group at the same place; videos and PNGs sit at the end of the review page; export copies originals, never converts; thumbnails keep their shape. It was run from scratch on a second batch of about 2,000 photos (roughly 10 minutes, excluding labelling), picks were exported, and the camera originals were corrected. A third batch is built and labelled and is waiting for the user's picks, then `export`; its review server may still be running on port 8765.
 
 The second batch's output was deleted afterwards to free space; its undo log for the date fix is kept in a `kept-*` folder next to the output folders, outside the repo.
 

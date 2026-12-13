@@ -738,13 +738,7 @@ def export_cmd():
         label = (by_id[sid]["label"] or f"stack{sid}").replace(" ", "-")
         for name in picks[sid]:
             src = paths[name]
-            copy = sid in extras  # videos and PNGs keep their format
-            dst = out_dir / f"{num}-{label}{src.suffix.lower() if copy else '.jpg'}"
-            if copy or src.suffix.upper() in (".JPG", ".JPEG"):
-                shutil.copyfile(src, dst)
-            else:
-                subprocess.run(["sips", "-s", "format", "jpeg", str(src), "--out", str(dst)],
-                               check=True, capture_output=True)
+            shutil.copy2(src, out_dir / f"{num}-{label}{src.suffix}")  # the original file, only renamed
             picked.add(name)
             num += 1
 

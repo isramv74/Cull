@@ -1,7 +1,7 @@
 # Cull
 
 Cull a folder of trip photos on your Mac: it stacks similar shots, suggests the best ones,
-lets you pick in a browser page, and exports your picks as JPGs.
+lets you pick in a browser page, and copies your picked originals into one folder.
 
 - Stacks by capture time and GPS, names places offline.
 - Ratings for sharpness and exposure/colour.
