@@ -3,15 +3,19 @@
 Cull a folder of trip photos on your Mac: it stacks similar shots, suggests the best ones,
 lets you pick in a browser page, and copies your picked originals into one folder.
 
-- Stacks by capture time and GPS, names places offline.
+- Stacks by capture time and GPS; a solo photo joins a nearby group at the same place.
+- Place names from `locations.json` in the photo folder, or looked up offline from GPS.
 - Ratings for sharpness and exposure/colour.
 - Scene labels from contact sheets (for an AI model or you to fill in), and renaming on the page.
-- Review page with stack navigation; selections survive a reload.
-- Runs locally. The source folder is never written to.
+- Review page with stack navigation; selections survive a reload, and you can export from the page.
+- Videos and PNGs are listed at the end; videos show their length, place and time.
+- Export copies the original files, unconverted: picks in `output/`, the rest in `not-chosen/`.
+- Can fix the dates of a camera with a wrong clock (`fixdates`, only when you ask for it).
+- Runs locally. The source folder is never written to, except by `fixdates --apply`.
 
 ## Requirements
 
-macOS (uses `sips`), Python 3.15 (`brew install python@3.15`; the version it was run with). Photos: ARW, HEIC, JPG. Videos and PNGs are listed at the end.
+macOS (uses `sips`), Python 3.15 (`brew install python@3.15`; the version it was run with). Photos: ARW, HEIC, JPG. Videos (MOV, MP4) and PNGs are optional extras.
 
 ## Use
 

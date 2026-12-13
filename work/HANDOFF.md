@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (not merged or pushed) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 36 passing
+**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (pushed, not merged into `master`) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 36 passing
 
 ## State
 
@@ -12,6 +12,8 @@ The pipeline works end to end: `run` → label → `serve` → pick → `export`
 - Thumbnails keep their shape. No face detection, burst grouping or posing step.
 - `export` copies original files, never converts; the copy button can run it. Page messages stay until dismissed.
 - The undo log of an applied date fix can live in `.metadata/` inside the photo folder; copy it into an output folder to use `--undo`.
+
+The latest batch was run with all of this, picked and exported. A review server may still be running on port 8765.
 
 ## Start a new batch
 
@@ -31,6 +33,7 @@ Then follow `skills/photo-cull/SKILL.md` (clock check, labels, review, export) o
 
 ## Open
 
+- **Hover previews** for photos and videos were suggested, not built.
 - **Skill** is written but not installed or tried with an agent: `ln -s <repo>/skills/photo-cull ~/.claude/skills/photo-cull`.
 - **Clock correction** handles whole hours and one offset per file type. Sony private data fields were not checked.
 - **Not clicked in a real browser:** copy selected, double-click to open, clear all, select suggested.
