@@ -1,6 +1,16 @@
 # Handoff — Photo Cull
 
-**Written:** 2026-11-26 · **Updated:** 2026-12-12 · **Repo:** `Cull-v1` · **State:** pipeline works end to end; user's 15 picks exported; review findings closed; skill written (`skills/photo-cull/SKILL.md`), not installed; waiting on the user's final picks
+**Written:** 2026-11-26 · **Updated:** 2026-12-12 · **Repo:** `Cull-v1` · **State:** pipeline works end to end; first run on a second photo batch done and waiting for the user's review and picks; skill written, not installed
+
+## Start here (end of 2026-12-12)
+
+- A second batch ran from scratch with `run`, `label` and `serve` (about 10 minutes, excluding labelling). Its folder and details are in `NOTES.md` in that output folder, outside the repo.
+- Next: the user reviews and picks, then `export`.
+- Rules from the user: every batch starts from scratch (no comparing with or carrying over from earlier sets); long commands get a time limit and visible progress.
+- Proposed, not yet approved: (1) progress counts inside each stage, (2) a quick check of the folder listing what will be skipped, (3) convert each photo once (make the thumbnail from the 1600px copy). Capture times in `episodes_cmd` are also read one at a time.
+- Found today, not fixed: contact sheets show portrait photos sideways (`sheets_cmd` ignores the EXIF orientation tag; `ImageOps.exif_transpose` should fix it), and thumbnails are forced to 160×160, so they are stretched.
+- No code changed today after the last commit; tests were not rerun. This file is not committed.
+- No review server is running.
 
 ## Where this stands
 
@@ -75,6 +85,7 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 
 ## Missing / open
 
+- **TODO: videos and PNGs.** `.mov` (including Live Photo clips) and `.png` are ignored; decide whether to show, export or keep skipping them.
 - **Browser behaviour is not automated.** Copy picks JSON is confirmed by the user's clicks. Copy-selected, double-click (now needs `Sec-Fetch-Site`), clear-all, select-suggested and reload-restore have not been clicked in a real browser.
 - **🥹 accuracy is unvalidated.** Haar smile is weak, and the tighter rules dropped the badge from 1870 in stack 254 (a similar-sized person sits beside it). The user's preference for 1870 is only a manual suggestion override.
 - **Manual edits are fragile.** Stack 18's label and stack 254's suggestion live only in `stacks.json` (git-ignored). `rank` and `bursts` will reset suggestions. No overrides file exists yet.
@@ -86,11 +97,10 @@ Not checked: page JS in a real browser; whether exported images are the right wa
 
 ## How to resume
 
-1. Run `work/.venv/bin/python work/curate.py serve`, then open `http://127.0.0.1:8765/review.html`. Pick one (or more) thumbnail per stack — clicking toggles multi-select; double-click opens the original. Suggested picks are marked `suggested`.
-2. Click **Copy picks JSON**. Paste into `work/picks.json` (overwrite if exists). Format: `{"<stack_id>": ["<photo stem>", ...]}`.
-3. Run `work/.venv/bin/python work/curate.py export`.
-4. Verify: output count == picked count; not-chosen count == 1,942 − picked; spot-check a converted ARW/HEIC renders.
-5. Commit any code and doc changes on `master`.
+1. `work/.venv/bin/python work/curate.py serve --out <output folder>` (add `--port` if 8765 is busy), then open `http://localhost:<port>/review.html`.
+2. Pick photos, click **Copy picks JSON**, save it as `<output folder>/picks.json`.
+3. `work/.venv/bin/python work/curate.py export --out <output folder>`.
+4. Check that the output count matches the picks and that a converted ARW/HEIC opens.
 
 ## Known gaps / caveats
 
