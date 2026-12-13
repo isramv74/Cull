@@ -206,6 +206,41 @@ def features_for(img):
     }
 
 
+def is_happy(faces):
+    """True when there is a face and every face is smiling with both eyes open. faces: (smile, left closed, right closed)."""
+    return bool(faces) and all(smile and not left and not right for smile, left, right in faces)
+
+
+def smiles_cmd():
+    """Which photos get 🥹 (Apple Core Image, on this Mac). Cached in smiles.json, so a rerun only does new photos."""
+    import tempfile
+    import Quartz
+    from Foundation import NSURL
+    cache_file = WORK / "smiles.json"
+    cache = read_json(cache_file, {})
+    todo = [p for p in find_photos() if p.stem not in cache]
+    detector = Quartz.CIDetector.detectorOfType_context_options_(
+        Quartz.CIDetectorTypeFace, None, {Quartz.CIDetectorAccuracy: Quartz.CIDetectorAccuracyHigh})
+    want = {Quartz.CIDetectorSmile: True, Quartz.CIDetectorEyeBlink: True}
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=8) as ex:
+        def upright(src):  # thumbnails are too small for faces; Core Image ignores EXIF rotation, so apply it first
+            big = Path(tmp) / f"{src.stem}.jpg"
+            sips_jpeg(src, big, "-Z", "2000")
+            with Image.open(big) as im:
+                turned = ImageOps.exif_transpose(im).convert("RGB")
+            turned.save(big, quality=92)
+            return src.stem, big
+
+        for i, (stem, big) in enumerate(progress(ex.map(upright, todo), len(todo), "smiles"), 1):
+            image = Quartz.CIImage.imageWithContentsOfURL_(NSURL.fileURLWithPath_(str(big)))
+            found = detector.featuresInImage_options_(image, want) or []
+            cache[stem] = is_happy([(f.hasSmile(), f.leftEyeClosed(), f.rightEyeClosed()) for f in found])
+            big.unlink()
+            if i % 100 == 0 or i == len(todo):
+                cache_file.write_text(json.dumps(cache))
+    print(f"smiles: {sum(cache.values())} of {len(cache)} photos get 🥹")
+
+
 def haversine_m(lat1, lon1, lat2, lon2):
     r = 6371000.0
     phi1, phi2 = np.radians(lat1), np.radians(lat2)
@@ -639,6 +674,8 @@ def review_cmd():
     sharp_level = rank_levels(by_sharp)
     quality = quality_levels(names, features)  # 📸 1-5 overall technical rating, every photo
 
+    happy = read_json(WORK / "smiles.json", {})
+
     def cell(name, sug, stack_id, extra=""):
         suggest = " suggest picked" if sug else ""  # suggested photos start selected
         badge = '<span class="badge">suggested</span>' if sug else ""
@@ -646,6 +683,8 @@ def review_cmd():
         stars = f'<span class="stars" title="sharpness {lvl}/5">{"✨" * lvl}</span>'
         q = quality[name]
         stars += f'<span class="rate" title="technical rating {q}/5">{"📸" * q}</span>'
+        if happy.get(name):
+            stars += '<span class="happy" title="everyone smiling, eyes open">🥹</span>'
         return (f'<div class="cell{suggest}" data-stack="{stack_id}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">'
                 f'{badge}{stars}<div class="name">{escape(name)}</div>{extra}</div>')
 
@@ -1188,12 +1227,13 @@ def run_cmd():
     left_out = sum(p.stem not in stacked for p in find_photos())
     if left_out:
         print(f"warning: {left_out} photos are in no stack (no capture time, or added since the stacks were built)")
+    smiles_cmd()
     review_cmd()
     sheets_cmd()
     print(f"next: label the sheets (optional), then curate.py serve --out {WORK}")
 
 
-COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "extras": extra_thumbnails, "features": features_cmd, "episodes": episodes_cmd,
+COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "extras": extra_thumbnails, "features": features_cmd, "smiles": smiles_cmd, "episodes": episodes_cmd,
             "rank": rank_cmd, "review": review_cmd, 
             "fixdates": fixdates_cmd, "name": name_cmd, "merge": merge_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
 

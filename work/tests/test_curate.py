@@ -512,3 +512,12 @@ def test_fixdates_plans_first_then_patches_logs_and_undoes(tmp_path, monkeypatch
     curate.fixdates_cmd(undo=True)
     assert raw.read_bytes() == before and not (out / "datefix.jsonl").exists()
     assert abs(raw.stat().st_birthtime - 10**9) < 2  # Created date put back too
+
+
+def test_happy_needs_every_face_smiling_with_eyes_open():
+    from curate import is_happy
+    good, frown, blink = (True, False, False), (False, False, False), (True, True, False)  # smile, left closed, right closed
+    assert is_happy([good, good])
+    assert not is_happy([])
+    assert not is_happy([good, frown])
+    assert not is_happy([good, blink])

@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Updated:** 2026-12-13 · **Branch:** `master` · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 36 passing
+**Updated:** 2026-12-13 · **Branch:** `master` · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 37 passing
 
 ## State
 
@@ -9,7 +9,8 @@ The pipeline works end to end: `run` → label → `serve` → pick → `export`
 - Place names come from `locations.json` in the photo folder when it is there.
 - Solo photos join a group at the same place within 15 minutes.
 - Videos and PNGs are listed at the end of the review page; videos show length, place and time.
-- Thumbnails keep their shape. No face detection, burst grouping or posing step.
+- Thumbnails keep their shape. No burst grouping or posing step.
+- 🥹 marks photos where every face found is smiling with eyes open (Apple Core Image). Mark only; suggestions ignore faces. Chosen over MediaPipe by the user's own check.
 - `export` copies original files, never converts; the copy button can run it. Page messages stay until dismissed.
 - The undo log of an applied date fix can live in `.metadata/` inside the photo folder; copy it into an output folder to use `--undo`.
 

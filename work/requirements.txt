@@ -4,4 +4,5 @@ pillow==13.0.0
 pillow-heif==1.9.0
 pytest==9.2.0
 opencv-python-headless==4.14.0.94   # video thumbnails
+pyobjc-framework-Quartz==13.1     # smile and open-eye detection (Apple Core Image)
 reverse_geocoder==1.5.1            # offline place names for stack labels
