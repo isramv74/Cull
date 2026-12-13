@@ -2,15 +2,13 @@
 
 **Written:** 2026-11-26 · **Updated:** 2026-12-12 · **Repo:** `Cull-v1` · **State:** pipeline works end to end; first run on a second photo batch done and waiting for the user's review and picks; skill written, not installed
 
-## Start here (end of 2026-12-12)
+## Start here (2026-12-13)
 
-- A second batch ran from scratch with `run`, `label` and `serve` (about 10 minutes, excluding labelling). Its folder and details are in `NOTES.md` in that output folder, outside the repo.
-- Next: the user reviews and picks, then `export`.
-- Rules from the user: every batch starts from scratch (no comparing with or carrying over from earlier sets); long commands get a time limit and visible progress.
-- Proposed, not yet approved: (1) progress counts inside each stage, (2) a quick check of the folder listing what will be skipped, (3) convert each photo once (make the thumbnail from the 1600px copy). Capture times in `episodes_cmd` are also read one at a time.
-- Found today, not fixed: contact sheets show portrait photos sideways (`sheets_cmd` ignores the EXIF orientation tag; `ImageOps.exif_transpose` should fix it), and thumbnails are forced to 160×160, so they are stretched.
-- No code changed today after the last commit; tests were not rerun.
-- No review server is running.
+- A second batch ran from scratch several times; details are in the output folder outside the repo.
+- Done: progress counts, a skipped-files line, upright contact sheets, camera clock correction (`clock.json`), `fixdates` (plan, `--apply`, `--undo`; dates and Created date inside the source folder, logged in `datefix.jsonl`), stacks numbered by date taken.
+- `datefix.jsonl` in the output folder is the only record for undo: do not delete it in a cleanup.
+- Not done: thumbnails are stretched to 160×160; each photo is converted twice; videos and PNGs are ignored; the skill has not been tried with an agent; `posing` does not renumber by date.
+- Solo photos are still their own section on the review page, after the groups.
 
 ## Where this stands
 

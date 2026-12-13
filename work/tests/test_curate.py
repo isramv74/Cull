@@ -372,3 +372,141 @@ def test_serve_on_a_busy_port_exits_with_a_message(monkeypatch):
         sock.listen()
         with pytest.raises(SystemExit, match="--port"):
             curate.serve_cmd(sock.getsockname()[1])
+
+
+def test_sheets_show_rotated_photos_upright(tmp_path, monkeypatch):
+    import json
+    import curate
+
+    monkeypatch.setattr(curate, "WORK", tmp_path)
+    monkeypatch.setattr(curate, "THUMBS", tmp_path)
+    img = Image.new("RGB", (160, 160), "blue")
+    img.paste(Image.new("RGB", (80, 160), "red"), (0, 0))  # stored sideways: red on the left
+    exif = img.getexif()
+    exif[274] = 6  # rotate 90° clockwise to view, so red belongs on top
+    img.save(tmp_path / "a.jpg", exif=exif)
+    (tmp_path / "stacks.json").write_text(json.dumps([{"id": 0, "label": "", "photos": ["a"], "suggestion": "a"}]))
+    curate.sheets_cmd()
+    sheet = Image.open(tmp_path / "sheets" / "sheet-1.jpg").convert("RGB")
+    top, bottom = sheet.getpixel((150, 50)), sheet.getpixel((150, 150))
+    assert top[0] > 200 > top[2] and bottom[2] > 200 > bottom[0]
+
+
+def test_progress_reports_every_hundred_and_at_the_end(capsys):
+    import curate
+
+    assert list(curate.progress(range(250), 250, "thumbnails")) == list(range(250))
+    assert capsys.readouterr().out.split("\n") == ["thumbnails 100/250", "thumbnails 200/250", "thumbnails 250/250", ""]
+
+
+def test_skipped_files_are_counted_by_type(tmp_path, monkeypatch):
+    import curate
+
+    for name in ("a.ARW", "a.JPG", "b.HEIC", "b.MOV", "c.png", "d.aae", ".DS_Store"):
+        (tmp_path / name).touch()
+    (tmp_path / "folder").mkdir()
+    monkeypatch.setattr(curate, "SRC", tmp_path)
+    assert curate.skipped_files() == {".aae": 1, ".jpg": 1, ".mov": 1, ".png": 1}
+
+
+def test_clock_offset_is_found_for_a_camera_without_gps():
+    import curate
+
+    t0 = datetime(2000, 1, 15, 11, 0)
+    phone = [(".heic", t0 + timedelta(minutes=17 * i), True) for i in range(30)]
+    camera = [(".arw", t - timedelta(hours=9) + timedelta(seconds=40), False) for _, t, _ in phone]
+    assert curate.clock_offsets(phone + camera) == {".arw": 9}
+    on_time = [(".arw", t + timedelta(seconds=40), False) for _, t, _ in phone]
+    assert curate.clock_offsets(phone + on_time) == {}
+    assert curate.clock_offsets(phone + camera[:5]) == {}  # too few matches to trust
+    assert curate.clock_offsets(camera) == {}  # nothing to compare with
+
+
+def test_stacking_corrects_the_camera_clock(tmp_path, monkeypatch):
+    import json
+    import curate
+
+    t0 = datetime(2000, 1, 15, 11, 0)
+    taken, photos = {}, []
+    for i in range(12):
+        for name, shift in ((f"IMG_{i}.HEIC", 0), (f"DSC_{i}.ARW", -9)):
+            photos.append(tmp_path / name)
+            taken[name] = t0 + timedelta(hours=i + shift, seconds=abs(shift))
+    monkeypatch.setattr(curate, "WORK", tmp_path)
+    monkeypatch.setattr(curate, "find_photos", lambda: photos)
+    monkeypatch.setattr(curate, "_creation", lambda p: taken[p.name])
+    monkeypatch.setattr(curate, "_gps", lambda p: (41.0, 28.9) if p.suffix == ".HEIC" else (None, None))
+    curate.episodes_cmd()
+    stacks = json.loads((tmp_path / "stacks.json").read_text())
+    assert [sorted(s["photos"]) for s in stacks] == [[f"DSC_{i}", f"IMG_{i}"] for i in range(12)]
+    paths = {p.stem: p for p in photos}
+    assert curate.capture_times(["DSC_0"], paths)["DSC_0"] == t0 + timedelta(seconds=9)  # later steps see it too
+
+
+def test_fixdates_plans_first_then_patches_logs_and_undoes(tmp_path, monkeypatch, capsys):
+    import json
+    import os
+    import curate
+
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    out.mkdir()
+    raw = src / "DSC1.ARW"
+    before = b"II*\x00..2000:01:15 03:04:26\x00..+01:00\x00..preview 2000:01:15 03:04:26\x00 other 2000:01:15 09:00:00"
+    raw.write_bytes(before)
+    os.utime(raw, ns=(10**18, 10**18))
+    (out / "clock.json").write_text(json.dumps({".arw": 9}))
+    (out / "times.json").write_text("{}")
+    monkeypatch.setattr(curate, "WORK", out)
+    monkeypatch.setattr(curate, "find_photos", lambda: [raw])
+    monkeypatch.setattr(curate, "_creation", lambda p: datetime(2000, 1, 15, 3, 4, 26))
+    monkeypatch.setattr(curate, "phone_zones", lambda photos: [(datetime(2000, 1, 15, 11, 0), "+03:00")])
+
+    curate.fixdates_cmd()  # plan only
+    assert raw.read_bytes() == before and not (out / "datefix.jsonl").exists()
+    assert "2000:01:15 12:04:26" in capsys.readouterr().out
+
+    curate.fixdates_cmd(apply=True)
+    after = before.replace(b"03:04:26", b"12:04:26").replace(b"+01:00", b"+03:00")
+    assert raw.read_bytes() == after and raw.stat().st_mtime_ns == 10**18
+    taken_at = datetime.fromisoformat("2000-01-15T12:04:26+03:00").timestamp()
+    assert abs(raw.stat().st_birthtime - taken_at) < 2  # Finder "Created" = when the photo was taken
+    assert not (out / "clock.json").exists() and not (out / "times.json").exists()  # or the shift would count twice
+    entry = json.loads((out / "datefix.jsonl").read_text())
+    assert entry["file"] == "DSC1.ARW"
+
+    # a file fixed before the Created date was handled: only that date is added
+    (out / "datefix.jsonl").write_text(json.dumps({"file": "DSC1.ARW", "edits": entry["edits"]}) + "\n")
+    curate.set_created(raw, 10**9)
+    monkeypatch.setattr(curate, "_creation", lambda p: datetime(2000, 1, 15, 12, 4, 26))
+    curate.fixdates_cmd(apply=True)
+    assert raw.read_bytes() == after and abs(raw.stat().st_birthtime - taken_at) < 2
+    (out / "clock.json").write_text(json.dumps({".arw": 9}))
+    curate.fixdates_cmd(apply=True)  # already logged: never shifted twice
+    assert raw.read_bytes() == after
+
+    monkeypatch.setattr(curate, "SRC", src)
+    curate.fixdates_cmd(undo=True)
+    assert raw.read_bytes() == before and not (out / "datefix.jsonl").exists()
+    assert abs(raw.stat().st_birthtime - 10**9) < 2  # Created date put back too
+
+
+def test_bursts_keep_stacks_numbered_by_date_taken(tmp_path, monkeypatch):
+    import json
+    import curate
+
+    t0 = datetime(2000, 1, 15, 11, 0)
+    taken = {"a": t0, "b": t0 + timedelta(seconds=1), "c": t0 + timedelta(minutes=5), "d": t0 + timedelta(hours=2)}
+    (tmp_path / "stacks.json").write_text(json.dumps([
+        {"id": 0, "label": "x", "photos": ["a", "b", "c"], "suggestion": None},
+        {"id": 1, "label": "y", "photos": ["d"], "suggestion": None},
+    ]))
+    (tmp_path / "features.json").write_text(json.dumps({n: {"hash": 0} for n in taken}))
+    (tmp_path / "faces.json").write_text(json.dumps({n: {"central": n in "ab"} for n in taken}))
+    monkeypatch.setattr(curate, "WORK", tmp_path)
+    monkeypatch.setattr(curate, "find_photos", lambda: [tmp_path / f"{n}.JPG" for n in taken])
+    monkeypatch.setattr(curate, "capture_times", lambda names, paths: taken)
+    monkeypatch.setattr(curate, "rank_cmd", lambda: None)
+    curate.bursts_cmd()
+    stacks = json.loads((tmp_path / "stacks.json").read_text())
+    assert [(s["id"], s["photos"]) for s in stacks] == [(0, ["a", "b"]), (1, ["c"]), (2, ["d"])]

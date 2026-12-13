@@ -55,6 +55,8 @@ Stacks are built from capture time and GPS, not from pixels:
 
 - Every photo has a creation timestamp (via `sips`).
 - GPS is read where present; photos without it (often RAW) cluster by time alone.
+- **Camera clock:** if a file type with no GPS (a separate camera) is hours off the GPS photos (phone), the offset is found by matching the two, printed, saved in `<out>/clock.json` and applied to stacking and order. `run` leaves originals unchanged. Whole hours only, one offset per file type.
+- **Fixing the originals (optional):** `curate.py fixdates --out <out>` shows what would change; `--apply` rewrites the date and time-zone text inside those files (same size, modified time kept) and sets their Finder Created date to when the photo was taken and logs every change in `<out>/datefix.jsonl`; `--undo` restores them. It is the only command that writes into the photo folder.
 - Sort by time. Walk the list: a photo joins the current stack if it's within **15 minutes** of the previous photo AND within **100m** of the stack's first photo (haversine, GPS-anchored). Otherwise it starts a new stack.
 - Thresholds: `gap_minutes=15`, `radius_m=100`.
 

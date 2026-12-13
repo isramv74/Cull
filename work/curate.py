@@ -4,19 +4,22 @@
     curate.py run --src <photo folder> [--out <dir>]    build everything, then
     curate.py serve [--out <dir>]                       pick in the browser, then
     curate.py export [--out <dir>]                      (reads <out>/picks.json)
+    curate.py fixdates [--out <dir>] [--apply|--undo]   correct a camera clock inside the originals
 """
 import argparse
+import bisect
 import json
+import os
 import re
 import subprocess
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import pillow_heif
 pillow_heif.register_heif_opener()
@@ -50,7 +53,7 @@ def resolve_source(src, out):
         raise SystemExit(f"source folder not found: {src}")
     out = out.resolve()
     if out.is_relative_to(src) or src.is_relative_to(out):
-        raise SystemExit("--src and --out must not contain each other: the source folder is never written to")
+        raise SystemExit("--src and --out must not contain each other: the source folder is only written by fixdates --apply")
     out.mkdir(parents=True, exist_ok=True)
     saved.write_text(str(src))
     return src
@@ -65,6 +68,21 @@ def find_photos():
     if dupes:
         raise SystemExit(f"{len(dupes)} names occur with two extensions (e.g. {dupes[0]}): keep one of each in the source")
     return photos
+
+
+def skipped_files():
+    """{suffix: count} of files in the source that will not be used (other types, JPG/HEIC beside a RAW)."""
+    used = set(find_photos())
+    return Counter(p.suffix.lower() for p in SRC.iterdir()
+                   if p.is_file() and not p.name.startswith(".") and p not in used)
+
+
+def progress(items, total, label):
+    """Pass items through, printing a count every 100 and at the end so a long stage never looks stuck."""
+    for i, item in enumerate(items, 1):
+        yield item
+        if i % 100 == 0 or i == total:
+            print(f"{label} {i}/{total}", flush=True)
 
 
 def sips_jpeg(src, out, *resize):
@@ -84,7 +102,7 @@ def thumbnails():
         sips_jpeg(src, THUMBS / (src.stem + ".jpg"), "-z", "160", "160")
 
     with ThreadPoolExecutor(max_workers=8) as ex:
-        list(ex.map(one, todo))
+        list(progress(ex.map(one, todo), len(todo), "thumbnails"))
     print(f"thumbnails: {len(todo)} created, {len(photos) - len(todo)} already present, {len(photos)} total")
 
 
@@ -194,16 +212,46 @@ def _creation(p):
     return datetime.strptime(m.group(1) + " " + m.group(2), "%Y:%m:%d %H:%M:%S") if m else None
 
 
+def clock_offsets(items):
+    """items: [(suffix, capture time, has GPS)]. A file type that never has GPS (a camera) is compared with
+    the GPS photos (a phone). Returns {suffix: hours to add} where the camera clock is clearly off."""
+    ref = sorted(t for _, t, gps in items if gps)
+
+    def near(t):
+        i = bisect.bisect(ref, t)
+        return any(abs(t - r) <= timedelta(minutes=5) for r in ref[max(0, i - 1):i + 1])
+
+    out = {}
+    # shortcut: one offset per file type, in whole hours; key by camera model if two cameras ever share a type
+    for ext in {e for e, _, _ in items} - {e for e, _, gps in items if gps}:
+        shots = [t for e, t, _ in items if e == ext]
+        matches = {h: sum(near(t + timedelta(hours=h)) for t in shots) for h in sorted(range(-23, 24), key=abs)}
+        best = max(matches, key=matches.get)
+        if best and matches[best] >= max(10, len(shots) / 2, 2 * matches[0]):
+            out[ext] = best
+    return out
+
+
 def episodes_cmd():
     photos = find_photos()
+    paths = {p.stem: p for p in photos}
+    clock_file = WORK / "clock.json"
+    clock_file.unlink(missing_ok=True)  # so the first read is as the cameras recorded it
+    times = capture_times(list(paths), paths)
+    gps = {p.stem: _gps(p) for p in photos}
+    offsets = clock_offsets([(p.suffix.lower(), times[p.stem], gps[p.stem][0] is not None)
+                             for p in photos if times[p.stem]])
+    if offsets:
+        clock_file.write_text(json.dumps(offsets))
+        times = capture_times(list(paths), paths)
+        for ext, hours in offsets.items():
+            print(f"clock: {ext} times differ from the GPS photos, adding {hours:+d} h")
     items = []
     for p in photos:
-        dt = _creation(p)
-        if dt is None:
+        if times[p.stem] is None:
             print(f"skip (no creation): {p.name}")
             continue
-        lat, lon = _gps(p)
-        items.append((p.stem, dt, lat, lon))
+        items.append((p.stem, times[p.stem], *gps[p.stem]))
     items.sort(key=lambda x: x[1])
     stacks = episode_stacks(items, gap_minutes=15, radius_m=100)
     out = []
@@ -582,7 +630,7 @@ def posing_cmd():
         for name in stack["photos"]:
             if name in posing:
                 p = paths[name]
-                dt = _creation(p)
+                dt = capture_times([name], paths)[name]
                 lat, lon = _gps(p)
                 posing_items.append((name, dt, lat, lon, stack["label"]))
             else:
@@ -682,7 +730,7 @@ def analysis_images():
         sips_jpeg(src, ANALYSIS / (src.stem + ".jpg"), "-Z", str(ANALYSIS_PX))
 
     with ThreadPoolExecutor(max_workers=8) as ex:
-        list(ex.map(one, todo))
+        list(progress(ex.map(one, todo), len(todo), "face images"))
 
 
 MIN_FACE_WIDTH = 0.12  # a face must be >= 12% of image width to count (background people are smaller)
@@ -711,7 +759,8 @@ def faces_cmd():
     load = lambda f: cv2.CascadeClassifier(str(MODELS / f))
     face, smile = load("haarcascade_frontalface_default.xml"), load("haarcascade_smile.xml")
     out = {}
-    for img in sorted(ANALYSIS.glob("*.jpg")):
+    images = sorted(ANALYSIS.glob("*.jpg"))
+    for img in progress(images, len(images), "faces"):
         gray = cv2.equalizeHist(cv2.imread(str(img), cv2.IMREAD_GRAYSCALE))
         h, w = gray.shape
         boxes = face.detectMultiScale(gray, 1.1, 5, minSize=(int(w * 0.04),) * 2)
@@ -733,10 +782,13 @@ def capture_times(names, paths):
     missing = [n for n in names if n not in cache]
     if missing:
         with ThreadPoolExecutor(max_workers=8) as ex:
-            for n, dt in zip(missing, ex.map(lambda n: _creation(paths[n]), missing)):
+            found = ex.map(lambda n: _creation(paths[n]), missing)
+            for n, dt in zip(missing, progress(found, len(missing), "capture times")):
                 cache[n] = dt.isoformat() if dt else None
         cache_file.write_text(json.dumps(cache))
-    return {n: datetime.fromisoformat(cache[n]) if cache[n] else None for n in names}
+    clock = read_json(WORK / "clock.json", {})  # hours a camera clock is off, found when stacking
+    return {n: datetime.fromisoformat(cache[n]) + timedelta(hours=clock.get(paths[n].suffix.lower(), 0))
+            if cache[n] else None for n in names}
 
 
 def find_bursts(items, gap_s=3, max_dist=0.25):
@@ -780,9 +832,11 @@ def bursts_cmd():
             scene = s.get("scene", s["label"])
             bursts.append({"label": s["label"], "scene": scene, "place": s.get("place"), "burst": True,
                            "photos": r, "suggestion": None})
-    for i, st in enumerate(out + bursts):
+    # number by date taken, so bursts sit in place on the page, the sheets and in export names
+    ordered = sorted(out + bursts, key=lambda s: min((times[n] for n in s["photos"] if times[n]), default=datetime.max))
+    for i, st in enumerate(ordered):
         st["id"] = i
-    (WORK / "stacks.json").write_text(json.dumps(out + bursts, indent=2))
+    (WORK / "stacks.json").write_text(json.dumps(ordered, indent=2))
     print(f"bursts: {len(bursts)} burst stacks ({sum(len(b['photos']) for b in bursts)} photos) from {len(stacks)} stacks")
     rank_cmd()  # suggestions for changed stacks
 
@@ -894,7 +948,8 @@ def sheets_cmd():
         for i, st in enumerate(stacks[start:start + per]):
             stem = st.get("suggestion") or st["photos"][0]
             x, y = i % SHEET_COLS * SHEET_CELL, i // SHEET_COLS * SHEET_CELL
-            sheet.paste(Image.open(THUMBS / f"{stem}.jpg").convert("RGB").resize((SHEET_CELL - 4,) * 2), (x + 2, y + 2))
+            thumb = ImageOps.exif_transpose(Image.open(THUMBS / f"{stem}.jpg"))  # sips keeps the rotation as a tag
+            sheet.paste(thumb.convert("RGB").resize((SHEET_CELL - 4,) * 2), (x + 2, y + 2))
             draw.rectangle((x + 2, y + 2, x + 66, y + 30), fill="black")
             draw.text((x + 6, y + 4), str(st["id"]), fill="yellow", font=font)
             index[str(st["id"])] = stem
@@ -994,8 +1049,131 @@ def serve_cmd(port=8765):
     server.serve_forever()
 
 
+DATE_FMT = "%Y:%m:%d %H:%M:%S"
+
+
+def phone_zones(photos):
+    """[(capture time, UTC offset such as '+03:00')] from the GPS photos, to correct a camera's zone tag too."""
+    out = []
+    for p in photos:
+        try:
+            exif = Image.open(p).getexif()
+            tags = exif.get_ifd(0x8769)
+            if exif.get_ifd(0x8825) and tags.get(36881):
+                out.append((datetime.strptime(tags[36867], DATE_FMT), tags[36881]))
+        except Exception:
+            continue  # unreadable by Pillow (RAW): not a phone photo
+    return out
+
+
+def patch_file(path, edits):
+    """edits: [(position, old, new)] of equal length. All old values are checked before anything is written."""
+    st = path.stat()
+    with path.open("r+b") as f:
+        for pos, old, new in edits:
+            f.seek(pos)
+            if f.read(len(old)) != old.encode() or len(new) != len(old):
+                raise SystemExit(f"{path.name} does not hold the expected value at byte {pos}: nothing changed in it")
+        for pos, old, new in edits:
+            f.seek(pos)
+            f.write(new.encode())
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def set_created(path, epoch):
+    """Set the file's Created date (what Finder sorts by). Python has no call for it; SetFile ships with Xcode tools."""
+    subprocess.run(["SetFile", "-d", datetime.fromtimestamp(epoch).strftime("%m/%d/%Y %H:%M:%S"), str(path)],
+                   check=True, capture_output=True)
+
+
+def taken_epoch(taken, zones):
+    """(epoch, UTC offset or None) for a local capture time, using the zone of the nearest phone photo."""
+    if not zones:
+        return taken.timestamp(), None
+    zone = min(zones, key=lambda z: abs(z[0] - taken))[1]
+    return datetime.strptime(taken.strftime(DATE_FMT) + zone, DATE_FMT + "%z").timestamp(), zone
+
+
+def fixdates_cmd(apply=False, undo=False):
+    """The one command that writes into the source folder: corrects the dates inside camera originals by the
+    offset `run` found. Without --apply it only shows the plan. Every change is logged in <out>/datefix.jsonl."""
+    log = WORK / "datefix.jsonl"
+    logged = {}
+    for line in log.read_text().splitlines() if log.exists() else []:
+        entry = json.loads(line)
+        logged.setdefault(entry["file"], {}).update(entry)
+    if undo:
+        for name, entry in logged.items():
+            path = SRC / name
+            data = path.read_bytes()
+            done = [(pos, new, old) for pos, old, new in entry.get("edits", []) if data[pos:pos + len(new)] == new.encode()]
+            patch_file(path, done)  # only what was really written (a stopped run may have logged more)
+            if "created" in entry:
+                set_created(path, entry["created"][0])
+        log.unlink(missing_ok=True)
+        (WORK / "times.json").unlink(missing_ok=True)
+        print(f"fixdates: restored {len(logged)} files")
+        return
+    offsets = read_json(WORK / "clock.json", {})
+    photos = find_photos()
+    todo = [p for p in photos if p.suffix.lower() in offsets and p.name not in logged]
+    dates_only = [p for p in photos if p.name in logged and "created" not in logged[p.name]]
+    if not todo and not dates_only:
+        print("fixdates: nothing to fix (no clock offset found by run, or already fixed)")
+        return
+    zones = sorted(phone_zones(photos))
+
+    def record(entry):  # written before the file is touched, so it can always be undone
+        with log.open("a") as f:
+            f.write(json.dumps(entry) + "\n")
+
+    changed = 0
+    for p in progress(todo, len(todo), "fixdates"):
+        taken = _creation(p)
+        if taken is None:
+            continue
+        right = taken + timedelta(hours=offsets[p.suffix.lower()])
+        old, new = taken.strftime(DATE_FMT), right.strftime(DATE_FMT)
+        data = p.read_bytes()
+        edits = [(m.start(), old, new) for m in re.finditer(re.escape(old.encode()), data)]
+        if not edits:
+            print(f"fixdates: date not found inside {p.name}, left alone")
+            continue
+        epoch, zone = taken_epoch(right, zones)
+        if zone:
+            edits += [(m.start(), m[1].decode(), zone) for m in re.finditer(rb"([+-][01]\d:[0-5]\d)\x00", data[:65536])
+                      if m[1].decode() != zone]
+        if not changed:
+            print(f"example: {p.name} {old} -> {new}" + (f", zone {zone}" if zone else ""))
+        changed += 1
+        if apply:
+            record({"file": p.name, "edits": edits, "created": [p.stat().st_birthtime, epoch]})
+            patch_file(p, edits)
+            set_created(p, epoch)  # after patch_file: restoring an older modified time would pull Created back
+    dated = 0
+    for p in progress(dates_only, len(dates_only), "created dates"):
+        taken = _creation(p)
+        if taken is None:
+            continue
+        epoch = taken_epoch(taken, zones)[0]
+        dated += 1
+        if apply:
+            record({"file": p.name, "created": [p.stat().st_birthtime, epoch]})
+            set_created(p, epoch)
+    if apply:
+        if changed:  # cached times and the offset describe the old files; keeping them would shift the dates twice
+            for name in ("clock.json", "times.json"):
+                (WORK / name).unlink(missing_ok=True)
+        print(f"fixdates: {changed} files changed, {dated} more Created dates set, log in {log}")
+    else:
+        print(f"fixdates: {changed} files would change and {dated} more would get a new Created date in {SRC}. "
+              "Run again with --apply to do it.")
+
+
 def run_cmd():
     """Everything up to the review page. Stacks are built only once: later runs keep labels and manual edits."""
+    skipped = ", ".join(f"{n} {ext or 'no extension'}" for ext, n in skipped_files().most_common())
+    print(f"source: {len(find_photos())} photos to use; skipped: {skipped or 'nothing'}", flush=True)
     thumbnails()
     features_cmd()
     stacks_file = WORK / "stacks.json"
@@ -1022,7 +1200,7 @@ def run_cmd():
 
 COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd,
             "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd,
-            "bursts": bursts_cmd, "name": name_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
+            "bursts": bursts_cmd, "fixdates": fixdates_cmd, "name": name_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
 
 
 def main():
@@ -1031,11 +1209,15 @@ def main():
     ap.add_argument("--src", help="photo folder (remembered in <out>/source.txt)")
     ap.add_argument("--out", type=Path, default=Path(__file__).parent, help="where everything is written (default: next to the script)")
     ap.add_argument("--port", type=int, default=8765, help="port for serve (default: 8765)")
+    ap.add_argument("--apply", action="store_true", help="fixdates: change the original files")
+    ap.add_argument("--undo", action="store_true", help="fixdates: put the original dates back")
     args = ap.parse_args()
     out = args.out.expanduser().resolve()
     configure(resolve_source(args.src, out), out)
     if args.cmd == "serve":
         serve_cmd(args.port)
+    elif args.cmd == "fixdates":
+        fixdates_cmd(args.apply, args.undo)
     else:
         COMMANDS[args.cmd]()
 
