@@ -20,7 +20,7 @@ The tool is `work/curate.py` in this repo. The repo root is two folders above th
    - Once applied, do not apply again for that folder, and keep `datefix.jsonl` when cleaning up: it is the only way to undo.
 5. Label (optional). Say that the thumbnail sheets will be sent to the model and get a yes. Then view `<out>/sheets/sheet-*.jpg`, write `<out>/sheets/words.json` as `{"<number>": "<one scene word>"}` (check the last numbers match their pictures), and run `work/.venv/bin/python work/curate.py label --out <out>`. If you cannot see images, skip this and say so.
 6. Review: start `work/.venv/bin/python work/curate.py serve --out <out> --port <port>` in the background and give the user `http://127.0.0.1:<port>/review.html`.
-7. The user picks, clicks **Copy picks JSON**, and pastes it to you or saves it as `<out>/picks.json`. Never invent picks.
+7. The user picks and clicks **Copy picks JSON**. The page offers to save `<out>/picks.json` and export; if they decline, they paste it to you or save it there. Never invent picks.
 8. Export: `work/.venv/bin/python work/curate.py export --out <out>`. It rebuilds `<out>/output` and `<out>/not-chosen`. Both folders hold unchanged copies of the originals; picked files are renamed `<num>-<label>`. Check: output count = picked count.
 
 ## Rules

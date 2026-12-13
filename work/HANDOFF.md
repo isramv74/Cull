@@ -1,12 +1,17 @@
 # Handoff — Photo Cull
 
-**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (not merged or pushed) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 35 passing
+**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (not merged or pushed) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 36 passing
 
 ## State
 
-The pipeline works end to end: `run` → label → `serve` → pick → `export`, plus `fixdates` for a camera with a wrong clock. Latest decisions, all built in: place names from `locations.json` when the photo folder has one; solo photos join a nearby group at the same place; videos and PNGs sit at the end of the review page; export copies originals, never converts; thumbnails keep their shape. It was run from scratch on a second batch of about 2,000 photos (roughly 10 minutes, excluding labelling), picks were exported, and the camera originals were corrected. A third batch is built and labelled and is waiting for the user's picks, then `export`; its review server may still be running on port 8765.
+The pipeline works end to end: `run` → label → `serve` → pick → `export`, plus `fixdates` for a camera with a wrong clock. Decisions, all built in:
 
-The second batch's output was deleted afterwards to free space; its undo log for the date fix is kept in a `kept-*` folder next to the output folders, outside the repo.
+- Place names come from `locations.json` in the photo folder when it is there.
+- Solo photos join a group at the same place within 15 minutes.
+- Videos and PNGs are listed at the end of the review page; videos show length, place and time.
+- Thumbnails keep their shape. No face detection, burst grouping or posing step.
+- `export` copies original files, never converts; the copy button can run it. Page messages stay until dismissed.
+- The undo log of an applied date fix can live in `.metadata/` inside the photo folder; copy it into an output folder to use `--undo`.
 
 ## Start a new batch
 

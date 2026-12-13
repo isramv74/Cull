@@ -209,6 +209,23 @@ def test_video_place_and_time(tmp_path):
     assert nearest_place(taken + timedelta(days=1), places) == "" and nearest_place(taken, []) == ""
 
 
+def test_export_from_the_page_keeps_old_picks_when_the_new_ones_are_bad(tmp_path, monkeypatch):
+    import json
+    import curate
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    out.mkdir()
+    (src / "a.JPG").write_bytes(b"a")
+    monkeypatch.setattr(curate, "SRC", src)
+    monkeypatch.setattr(curate, "WORK", out)
+    (out / "stacks.json").write_text(json.dumps([{"id": 0, "label": "x", "photos": ["a"], "suggestion": "a"}]))
+    assert curate.export_cmd({"0": ["a"]})["exported"] == 1
+    with pytest.raises(ValueError):
+        curate.export_cmd({"0": ["gone"]})
+    assert json.loads((out / "picks.json").read_text()) == {"0": ["a"]}
+    assert (out / "output" / "1000-x.JPG").read_bytes() == b"a"
+
+
 def test_rank_levels_worst_tenth_is_zero():
     from curate import rank_levels
     lv = rank_levels(list(range(100)))

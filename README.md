@@ -22,7 +22,7 @@ python3 -m venv work/.venv && work/.venv/bin/pip install -r work/requirements.tx
 work/.venv/bin/python work/curate.py run --src <photo folder> --out <dir>
 work/.venv/bin/python work/curate.py serve --out <dir>    # open http://127.0.0.1:8765/review.html (--port N if busy)
 # optional labels: fill <dir>/sheets/words.json, then: work/.venv/bin/python work/curate.py label --out <dir>
-# click "Copy picks JSON", save it as <dir>/picks.json
+# click "Copy picks JSON" and confirm to export, or save it as <dir>/picks.json and run:
 work/.venv/bin/python work/curate.py export --out <dir>   # <dir>/output and <dir>/not-chosen
 ```
 

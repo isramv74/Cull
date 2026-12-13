@@ -421,7 +421,9 @@ HTML_HEAD = """<!DOCTYPE html>
   .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .rate { position: absolute; top: 28px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
-  #toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #2d6a4f; color: #fff; font-size: 1.2em; font-weight: bold; padding: 16px 28px; border-radius: 10px; box-shadow: 0 4px 20px #000a; opacity: 0; transition: opacity .3s; z-index: 20; pointer-events: none; }
+  #toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #2d6a4f; color: #fff; font-size: 1.2em; font-weight: bold; padding: 16px 28px; border-radius: 10px; box-shadow: 0 4px 20px #000a; opacity: 0; transition: opacity .3s; z-index: 20; pointer-events: none; cursor: pointer; }
+  #toast.show { opacity: 1; pointer-events: auto; }
+  #toast.show::after { content: " ✕"; }
   #toast.err { background: #c1121f; }
 </style>
 </head>
@@ -463,14 +465,15 @@ document.getElementById('sort').addEventListener('change', e => {
   });
   renderNav();
 });
-function toast(msg, isErr) {
+function hideToast() { document.getElementById('toast').classList.remove('show'); }
+function toast(msg, isErr) {  // stays until clicked, Esc or the next message: the user may have looked away
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.classList.toggle('err', !!isErr);
-  t.style.opacity = 1;
-  clearTimeout(t.timer);
-  t.timer = setTimeout(() => t.style.opacity = 0, 3500);
+  t.classList.add('show');
 }
+document.getElementById('toast').addEventListener('click', hideToast);
+addEventListener('keydown', e => { if (e.key === 'Escape') hideToast(); });
 const KEY = 'cull-picks:__KEY__';  // selections survive reloads: saved by stem, so they also survive regenerating the page
 function updateSelCount() {
   localStorage.setItem(KEY, JSON.stringify([...document.querySelectorAll('.cell.picked img')].map(i => i.dataset.name)));
@@ -592,11 +595,20 @@ document.getElementById('copy').addEventListener('click', () => {
   });
   const n = Object.values(picks).reduce((a, v) => a + v.length, 0);
   const btn = document.getElementById('copy');
+  const save = () => {
+    if (!n || !confirm(`Also save picks.json and export ${n} picks now? The output and not-chosen folders are rebuilt.`)) return;
+    toast('Exporting… this can take a few minutes');
+    fetch('/export', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({picks})})
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(j => toast(j.error ? `Export failed: ${j.error}` : `✓ Exported ${j.exported} originals to ${j.dir}`, !!j.error))
+      .catch(e => toast(location.protocol === 'file:' ? 'Export failed: open the page at http://127.0.0.1:8765/review.html, not as a file'
+        : `Export failed (${e.message}): is curate.py serve running, or an export already going?`, true));
+  };
   navigator.clipboard.writeText(JSON.stringify(picks, null, 2)).then(() => {
     toast(`✓ Copied ${n} picks from ${Object.keys(picks).length} stacks`);
     btn.textContent = '✓ Copied!';
     setTimeout(() => btn.textContent = 'Copy picks JSON', 2000);
-  }).catch(() => toast('Copy failed: clipboard blocked', true));
+  }).catch(() => toast('Copy failed: clipboard blocked', true)).then(save);
 });
 </script>
 </body>
@@ -712,13 +724,16 @@ def validate_picks(picks, stacks):
             seen.add(name)
 
 
-def export_cmd():
+def export_cmd(new_picks=None):
+    """new_picks comes from the review page: it replaces picks.json only once it has been validated."""
     import shutil
-    picks = json.loads((WORK / "picks.json").read_text())
+    picks = json.loads((WORK / "picks.json").read_text()) if new_picks is None else new_picks
     stacks = json.loads((WORK / "stacks.json").read_text())
     extras = find_extras()
     stacks = stacks + [{"id": kind, "label": kind, "photos": [p.stem for p in files]} for kind, files in extras.items()]
     validate_picks(picks, stacks)
+    if new_picks is not None:
+        (WORK / "picks.json").write_text(json.dumps(picks, indent=2))
     paths = {p.stem: p for p in find_photos() + [p for files in extras.values() for p in files]}
     by_id = {str(s["id"]): s for s in stacks}
 
@@ -747,6 +762,7 @@ def export_cmd():
             shutil.copy2(src, not_dir / src.name)
     not_chosen = len(paths) - len(picked)
     print(f"export: {len(picked)} exported to {out_dir}, {not_chosen} copied to {not_dir}, {len(paths)} total")
+    return {"exported": len(picked), "dir": str(out_dir)}
 
 
 def capture_times(names, paths):
@@ -956,8 +972,9 @@ def serve_cmd(port=8765):
     from urllib.parse import parse_qs, urlparse
 
     photos = {p.stem: p for p in find_photos() + [p for files in find_extras().values() for p in files]}
-    rename_lock = threading.Lock()
-    origin = f"http://127.0.0.1:{port}"  # only our own page may POST (other sites' pages can't write files)
+    rename_lock, export_lock = threading.Lock(), threading.Lock()
+    # only our own page may POST (other sites' pages can't write files); localhost is the same server
+    origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
     class Handler(SimpleHTTPRequestHandler):
         def do_GET(self):
@@ -975,14 +992,23 @@ def serve_cmd(port=8765):
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/copy-selected", "/rename"):
+            if path not in ("/copy-selected", "/rename", "/export"):
                 return self.send_error(404)
-            if self.headers.get("Origin") != origin:
+            if self.headers.get("Origin") not in origins:
                 return self.send_error(403)
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             except ValueError:
                 return self.send_error(400)
+            if path == "/export":
+                if not export_lock.acquire(blocking=False):
+                    return self.send_error(409)  # one export at a time: it rebuilds the folders
+                try:
+                    return self.reply(export_cmd(body.get("picks") or {}))
+                except (ValueError, SystemExit) as e:  # stale page, or a folder export did not create
+                    return self.reply({"error": str(e)})
+                finally:
+                    export_lock.release()
             if path == "/rename":
                 try:
                     with rename_lock:
@@ -1014,7 +1040,7 @@ def serve_cmd(port=8765):
     except OSError as e:
         raise SystemExit(f"cannot serve on port {port} ({e.strerror}): pick another with --port; "
                          "a page already there may belong to another run")
-    print(f"serving {origin}/review.html (ctrl-c to stop)", flush=True)
+    print(f"serving http://127.0.0.1:{port}/review.html (ctrl-c to stop)", flush=True)
     server.serve_forever()
 
 
