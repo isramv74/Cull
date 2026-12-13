@@ -1,6 +1,6 @@
 # Photo Cull — Photobook stacking pipeline
 
-Given a folder of trip photos, this tool clusters them into scene-based stacks, ranks photos within each stack, lets a human pick one (or more) per stack in an HTML review page, and exports the picks as JPGs for a photobook.
+Given a folder of trip photos (and videos), this tool clusters the photos into scene-based stacks, ranks photos within each stack, lets a human pick one (or more) per stack in an HTML review page, and exports the picks as JPGs for a photobook.
 
 Project history and current state are in [HANDOFF.md](HANDOFF.md). Run all commands from the repo root.
 
@@ -16,6 +16,7 @@ work/.venv/bin/python work/curate.py export --out <dir>                     # <d
 
 - `--out` defaults to ``. `--src` is remembered in `<dir>/source.txt`; one output folder belongs to one source.
 - The source folder is never written to, and `--src` and `--out` may not contain each other.
+- Videos (MOV, MP4) and PNGs are not stacked or ranked: they are listed at the end of the review page, unselected, and export copies them unchanged. A video named like a photo (a Live Photo clip) is left out.
 - Photos: ARW, HEIC, JPG, JPEG. A RAW+JPG/HEIC pair counts as one photo and the RAW (ARW) is used; the other file is ignored, also by `not-chosen`. Other same-name files (HEIC+JPG) are refused.
 - Labels are `<place>-<scene>` and end up in export file names. `run` gives the place and writes numbered contact sheets to `<dir>/sheets/`. Have Claude (or yourself) write `<dir>/sheets/words.json` as `{"<number>": "<scene word>"}`, then `curate.py label --out <dir>`. Contact sheets sent to a model leave your machine.
 - **Rename** on the review page changes one stack's scene word. Names are saved in `<dir>/labels.json` by photo, so they survive re-numbering.
@@ -38,6 +39,7 @@ One file with subcommands. `run` covers `thumbnails` to `sheets` except `posing`
 | Subcommand | What it does |
 |------------|--------------|
 | `thumbnails` | Converts every source photo once to a 1600px copy in `analysis/1600/`, then shrinks that to a JPEG with a 160px longest edge in `thumbs/` (via `sips`, 8 workers). Shape is kept. Existing files are skipped: delete `thumbs/` to remake them. |
+| `extras` | Makes `thumbs/` images for videos (first frame) and PNGs. |
 | `features` | Computes per-photo features into `features.json`: dHash (64-bit), HSV histogram (36 bins), mean RGB, Laplacian variance (sharpness), brightness, saturation. |
 | `episodes` | Clusters photos into scene stacks (see below). Writes `stacks.json`. Deterministic. |
 | `rank` | Per stack, normalizes laplacian / exposure / saturation and writes the best-ranked photo as `suggestion`. Score = 0.5·sharpness + 0.3·exposure + 0.2·saturation. |
@@ -45,6 +47,7 @@ One file with subcommands. `run` covers `thumbnails` to `sheets` except `posing`
 | `faces` | Haar face detection on 1600px copies in `analysis/1600/`. A **main subject** is a face ≥12% of image width, centred (x 20–80%, y 15–85%), with at most 2 such faces in frame, and if there are 2 the main one is ≥1.5× the other's width (see `main_subject`). Only main-subject photos get a 🥹 0–5 rating from the smile (`smile_level`). Writes `faces.json` with `central`, `faces` (count of faces ≥12% wide) and `expr`. Haar smile is weak: the level grades detector confidence, not real emotion. |
 | `bursts` | Moves bursts of central-subject shots (≤3 s apart, dHash distance ≤0.25) out of their stacks into their own stacks (same name, flagged `burst` in `stacks.json`). Skips posing and burst stacks, so re-runs are safe. Renumbers stack ids. |
 | `name` | Labels each stack `<place>-<scene>`. Place = the name in `locations.json` in the photo folder (`[{"file": ..., "location": ...}]`, most common in the stack) if present; else the nearest populated place from GPS (offline GeoNames data via `reverse_geocoder`; nothing leaves the machine). Stacks without GPS take the nearest place in time. Caches GPS in `gps.json`. |
+| `merge` | Moves each solo photo into the group at the same place nearest in time, if within 15 minutes (not into bursts or posing), then renumbers by date and re-ranks. `run` does it after `name`. |
 | `review` | Generates the static HTML review page (see below). |
 | `serve` | Localhost helper for the review page: double-click opens originals, copy-selected writes thumbnails to `selected/`. |
 | `export` | Reads `picks.json`, validates it against `stacks.json` (fails loudly on unknown stack/photo or duplicate pick), converts each pick to `output/<num>-<label>.jpg` (ARW/HEIC via `sips`, JPG copied as-is), and copies every unpicked original to `not-chosen/`. Regenerates both dirs each run. |

@@ -1,12 +1,12 @@
 # Handoff — Photo Cull
 
-**Updated:** 2026-12-13 · **Branch:** `master` · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 36 passing
+**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (not merged or pushed) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 38 passing
 
 ## State
 
-The pipeline works end to end: `run` → label → `serve` → pick → `export`, plus `fixdates` for a camera with a wrong clock. It was run from scratch on a second batch of about 2,000 photos (roughly 10 minutes, excluding labelling), picks were exported, and the camera originals were corrected. Nothing is half-finished and no server is running.
+The pipeline works end to end: `run` → label → `serve` → pick → `export`, plus `fixdates` for a camera with a wrong clock. Latest decisions, all built in: place names from `locations.json` when the photo folder has one; solo photos join a nearby group at the same place; videos and PNGs sit at the end of the review page; thumbnails keep their shape. It was run from scratch on a second batch of about 2,000 photos (roughly 10 minutes, excluding labelling), picks were exported, and the camera originals were corrected. A third batch is built and labelled and is waiting for the user's picks, then `export`; its review server may still be running on port 8765.
 
-That batch's output was deleted afterwards to free space; its undo log for the date fix is kept in a `kept-*` folder next to the output folders, outside the repo.
+The second batch's output was deleted afterwards to free space; its undo log for the date fix is kept in a `kept-*` folder next to the output folders, outside the repo.
 
 ## Start a new batch
 
@@ -26,9 +26,7 @@ Then follow `skills/photo-cull/SKILL.md` (clock check, labels, review, export) o
 
 ## Open
 
-- **Videos and PNGs** are ignored: decide whether to show, export or keep skipping them.
 - **Faces** are found in few photos (Haar cascades), so most have no expression rating.
-- **Solo photos** are a separate section after the groups on the review page; offered to mix them into the timeline, no answer yet.
 - **Skill** is written but not installed or tried with an agent: `ln -s <repo>/skills/photo-cull ~/.claude/skills/photo-cull`.
 - **`posing`** is not part of `run` and does not renumber stacks by date.
 - **Clock correction** handles whole hours and one offset per file type. Sony private data fields were not checked.

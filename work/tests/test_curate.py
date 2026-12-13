@@ -222,6 +222,36 @@ def test_export_numbers_picks_and_copies_rest(tmp_path, monkeypatch):
     assert sorted(p.name for p in (tmp_path / "work" / "not-chosen").glob("*.JPG")) == ["c.JPG"]
 
 
+def test_videos_and_png_are_listed_and_exported_but_not_live_clips(tmp_path, monkeypatch):
+    import json
+    import curate
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    out.mkdir()
+    for name in ("a.JPG", "a.MOV", "v.MOV", "s.PNG"):
+        (src / name).write_bytes(name.encode())
+    monkeypatch.setattr(curate, "SRC", src)
+    monkeypatch.setattr(curate, "WORK", out)
+    assert {k: [p.name for p in v] for k, v in curate.find_extras().items()} == {"videos": ["v.MOV"], "png": ["s.PNG"]}
+    (out / "stacks.json").write_text(json.dumps([{"id": 0, "label": "x", "photos": ["a"], "suggestion": "a"}]))
+    (out / "picks.json").write_text(json.dumps({"videos": ["v"], "0": ["a"]}))
+    curate.export_cmd()
+    assert sorted(p.name for p in (out / "output").glob("1*")) == ["1000-x.jpg", "1001-videos.mov"]
+    assert [p.name for p in (out / "not-chosen").glob("*.*") if p.name[0] != "."] == ["s.PNG"]
+
+
+def test_merge_solos_joins_the_nearest_group_at_the_same_place():
+    from curate import merge_solos
+    at = lambda m: datetime(2026, 1, 1, 10) + timedelta(minutes=m)
+    times = {"a": at(0), "b": at(1), "s": at(5), "far": at(60), "other": at(2), "c": at(100), "d": at(101)}
+    stack = lambda ph, place="P", **k: {"id": 0, "label": "x", "place": place, "photos": ph, **k}
+    out, moved = merge_solos([stack(["a", "b"]), stack(["other"], "Q"), stack(["s"]), stack(["far"]),
+                              stack(["c", "d"], burst=True)], times)
+    assert moved == ["s"]
+    assert [s["photos"] for s in out] == [["a", "b", "s"], ["other"], ["far"], ["c", "d"]]
+    assert [s["id"] for s in out] == [0, 1, 2, 3]
+
+
 def test_rank_levels_worst_tenth_is_zero():
     from curate import rank_levels
     lv = rank_levels(list(range(100)))
@@ -425,7 +455,7 @@ def test_skipped_files_are_counted_by_type(tmp_path, monkeypatch):
         (tmp_path / name).touch()
     (tmp_path / "folder").mkdir()
     monkeypatch.setattr(curate, "SRC", tmp_path)
-    assert curate.skipped_files() == {".aae": 1, ".jpg": 1, ".mov": 1, ".png": 1}
+    assert curate.skipped_files() == {".aae": 1, ".jpg": 1, ".mov": 1}  # the png is listed now
 
 
 def test_clock_offset_is_found_for_a_camera_without_gps():

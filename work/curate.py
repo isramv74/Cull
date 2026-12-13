@@ -70,9 +70,41 @@ def find_photos():
     return photos
 
 
+EXTRA_KINDS = {"videos": {".MOV", ".MP4"}, "png": {".PNG"}}  # listed at the end: not stacked, not ranked
+
+
+def find_extras():
+    """{kind: [paths]}. A video named like a photo is that photo's Live Photo clip and is left out."""
+    taken = {p.stem for p in find_photos()}
+    files = sorted(p for p in SRC.iterdir() if not p.name.startswith(".") and p.stem not in taken) if SRC else []
+    out = {kind: [p for p in files if p.suffix.upper() in exts] for kind, exts in EXTRA_KINDS.items()}
+    dupes = [s for s, n in Counter(p.stem for ps in out.values() for p in ps).items() if n > 1]
+    if dupes:
+        raise SystemExit(f"{len(dupes)} video/PNG names occur twice (e.g. {dupes[0]}): keep one of each in the source")
+    return out
+
+
+def extra_thumbnails():
+    import cv2
+    extras = find_extras()
+    THUMBS.mkdir(exist_ok=True)
+    for p in extras["png"]:
+        if not (THUMBS / (p.stem + ".jpg")).exists():
+            sips_jpeg(p, THUMBS / (p.stem + ".jpg"), "-Z", "160")
+    todo = [p for p in extras["videos"] if not (THUMBS / (p.stem + ".jpg")).exists()]
+    for p in progress(todo, len(todo), "video thumbnails"):
+        ok, frame = cv2.VideoCapture(str(p)).read()  # first frame, already rotated
+        if not ok:
+            print(f"video thumbnails: cannot read {p.name}, shown blank")
+            continue
+        scale = 160 / max(frame.shape[:2])
+        cv2.imwrite(str(THUMBS / (p.stem + ".jpg")), cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA))
+    print(f"extras: {len(extras['videos'])} videos, {len(extras['png'])} png")
+
+
 def skipped_files():
     """{suffix: count} of files in the source that will not be used (other types, JPG/HEIC beside a RAW)."""
-    used = set(find_photos())
+    used = set(find_photos()).union(*find_extras().values())
     return Counter(p.suffix.lower() for p in SRC.iterdir()
                    if p.is_file() and not p.name.startswith(".") and p not in used)
 
@@ -435,7 +467,7 @@ document.querySelectorAll('section').forEach(sec => {
   img.alt = '';
   img.loading = 'lazy';
   const text = document.createElement('span');
-  text.append(sec.dataset.stack ? `${sec.dataset.stack} - ${sec.dataset.label}` : 'Solo photos', document.createElement('small'));
+  text.append(sec.dataset.stack ? `${sec.dataset.stack} - ${sec.dataset.label}` : sec.dataset.label || 'Solo photos', document.createElement('small'));
   btn.append(img, text);
   btn.addEventListener('click', () => sec.scrollIntoView());
 });
@@ -609,9 +641,18 @@ def review_cmd():
                 f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2>'
                 f'<div class="grid">{"".join(cells)}</div></section>')
 
+    def extra_section(kind, files):
+        title = {"videos": "Videos", "png": "PNG images"}[kind]
+        mark = '<span class="badge">video</span>' if kind == "videos" else ""
+        cells = [f'<div class="cell" data-stack="{kind}"><img src="thumbs/{escape(p.stem)}.jpg" data-name="{escape(p.stem)}">'
+                 f'{mark}<div class="name">{escape(p.name)}</div></div>' for p in files]
+        return (f'<section data-label="{title}" data-thumb="{escape(files[0].stem)}"><h2 style="color:#aaa">{title} ({len(files)}) <span class="cnt"></span>'
+                f' <button class="sel-all">Select all</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
+
     body = ['<div id="normal">', *(section(s) for s in normal), '</div>']
     if solo:
         body.append(f'<div id="solo">{solo_section(solo)}</div>')
+    body += [extra_section(kind, files) for kind, files in find_extras().items() if files]
     title = escape(SRC.name if SRC else "Photos")
     head = HTML_HEAD.replace("__TITLE__", title).replace("__PICKS__", escape(str(WORK / "picks.json")))
     key = json.dumps(str(WORK.resolve()))[1:-1].replace("'", "\\'").replace("<", "\\u003c")
@@ -676,8 +717,10 @@ def export_cmd():
     import shutil
     picks = json.loads((WORK / "picks.json").read_text())
     stacks = json.loads((WORK / "stacks.json").read_text())
+    extras = find_extras()
+    stacks = stacks + [{"id": kind, "label": kind, "photos": [p.stem for p in files]} for kind, files in extras.items()]
     validate_picks(picks, stacks)
-    paths = {p.stem: p for p in find_photos()}
+    paths = {p.stem: p for p in find_photos() + [p for files in extras.values() for p in files]}
     by_id = {str(s["id"]): s for s in stacks}
 
     out_dir, not_dir = WORK / "output", WORK / "not-chosen"
@@ -692,12 +735,13 @@ def export_cmd():
 
     num = 1000
     picked = set()
-    for sid in sorted(picks, key=int):
+    for sid in sorted(picks, key=lambda s: (not s.isdigit(), int(s) if s.isdigit() else 0, s)):  # extras last
         label = (by_id[sid]["label"] or f"stack{sid}").replace(" ", "-")
         for name in picks[sid]:
             src = paths[name]
-            dst = out_dir / f"{num}-{label}.jpg"
-            if src.suffix.upper() in (".JPG", ".JPEG"):
+            copy = sid in extras  # videos and PNGs keep their format
+            dst = out_dir / f"{num}-{label}{src.suffix.lower() if copy else '.jpg'}"
+            if copy or src.suffix.upper() in (".JPG", ".JPEG"):
                 shutil.copyfile(src, dst)
             else:
                 subprocess.run(["sips", "-s", "format", "jpeg", str(src), "--out", str(dst)],
@@ -905,6 +949,44 @@ def name_cmd():
           f"{len({s['place'] for s in stacks if s['place']})} places")
 
 
+def merge_solos(stacks, times, max_gap=timedelta(minutes=15)):
+    """Move each one-photo stack into the group at the same place that is nearest in time, if within max_gap.
+    Bursts and posing stacks take none. Targets are chosen among the original groups, so merges never chain.
+    Returns (stacks numbered by date, moved photo stems)."""
+    groups = [(s, [times[n] for n in s["photos"] if times[n]]) for s in stacks
+              if len(s["photos"]) > 1 and not s.get("burst") and not s["label"].endswith("posing")]
+    moved, out = [], []
+    for s in stacks:
+        t = times[s["photos"][0]] if len(s["photos"]) == 1 else None
+        near = [(min(abs(t - x) for x in ts), i) for i, (g, ts) in enumerate(groups)
+                if t and ts and g.get("place") == s.get("place")]
+        if near and min(near)[0] <= max_gap:
+            target = groups[min(near)[1]][0]
+            target["photos"] = sorted(target["photos"] + s["photos"], key=lambda n: times[n] or datetime.max)
+            moved += s["photos"]
+        else:
+            out.append(s)
+    out.sort(key=lambda s: min((times[n] for n in s["photos"] if times[n]), default=datetime.max))
+    for i, s in enumerate(out):
+        s["id"] = i
+    return out, moved
+
+
+def merge_cmd():
+    stacks = read_json(WORK / "stacks.json", [])
+    paths = {p.stem: p for p in find_photos()}
+    times = capture_times(sorted({n for s in stacks for n in s["photos"]}), paths)
+    stacks, moved = merge_solos(stacks, times)
+    labels = read_json(WORK / "labels.json", {})
+    for n in moved:  # else a moved photo's scene word would rename its new group
+        labels.pop(n, None)
+    if labels:
+        (WORK / "labels.json").write_text(json.dumps(labels, indent=2))
+    (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
+    print(f"merge: {len(moved)} solo photos moved into groups, {len(stacks)} stacks")
+    rank_cmd()  # suggestions for changed stacks
+
+
 def read_json(path, default):
     return json.loads(path.read_text()) if path.exists() else default
 
@@ -997,7 +1079,7 @@ def serve_cmd(port=8765):
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import parse_qs, urlparse
 
-    photos = {p.stem: p for p in find_photos()}
+    photos = {p.stem: p for p in find_photos() + [p for files in find_extras().values() for p in files]}
     rename_lock = threading.Lock()
     origin = f"http://127.0.0.1:{port}"  # only our own page may POST (other sites' pages can't write files)
 
@@ -1186,6 +1268,7 @@ def run_cmd():
     skipped = ", ".join(f"{n} {ext or 'no extension'}" for ext, n in skipped_files().most_common())
     print(f"source: {len(find_photos())} photos to use; skipped: {skipped or 'nothing'}", flush=True)
     thumbnails()
+    extra_thumbnails()
     features_cmd()
     stacks_file = WORK / "stacks.json"
     if stacks_file.exists():
@@ -1197,6 +1280,7 @@ def run_cmd():
             faces_cmd()
             bursts_cmd()  # also ranks
             name_cmd()
+            merge_cmd()  # needs the place names
         except BaseException:
             stacks_file.unlink(missing_ok=True)  # half-built stacks would be kept by the next run
             raise
@@ -1209,9 +1293,9 @@ def run_cmd():
     print(f"next: label the sheets (optional), then curate.py serve --out {WORK}")
 
 
-COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "features": features_cmd, "episodes": episodes_cmd,
+COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "extras": extra_thumbnails, "features": features_cmd, "episodes": episodes_cmd,
             "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd,
-            "bursts": bursts_cmd, "fixdates": fixdates_cmd, "name": name_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
+            "bursts": bursts_cmd, "fixdates": fixdates_cmd, "name": name_cmd, "merge": merge_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
 
 
 def main():
