@@ -106,7 +106,7 @@ def test_listed_places_takes_the_majority_and_skips_unlisted():
 
 def test_slug_is_ascii_and_dashed():
     from curate import slug
-    assert slug("Göreme") == "goreme"
+    assert slug("Málaga") == "malaga"
     assert slug("Eminoenue") == "eminoenue"
     assert slug("Sao Paulo") == "sao-paulo"
 
@@ -141,7 +141,7 @@ def test_export_numbers_picks_and_copies_rest(tmp_path, monkeypatch):
     (tmp_path / "work").mkdir()
     monkeypatch.setattr(curate, "find_photos", lambda: sorted(src.iterdir()))
     (tmp_path / "work" / "stacks.json").write_text(json.dumps([
-        {"id": 0, "label": "mosque", "photos": ["a", "b"], "suggestion": None},
+        {"id": 0, "label": "garden", "photos": ["a", "b"], "suggestion": None},
         {"id": 1, "label": "", "photos": ["c"], "suggestion": None},
     ]))
     (tmp_path / "work" / "picks.json").write_text(json.dumps({"0": ["a", "b"]}))
@@ -149,8 +149,8 @@ def test_export_numbers_picks_and_copies_rest(tmp_path, monkeypatch):
     curate.export_cmd()
 
     out = sorted(p.name for p in (tmp_path / "work" / "output").glob("1*"))
-    assert out == ["1000-mosque.JPG", "1001-mosque.JPG"]
-    assert (tmp_path / "work" / "output" / "1000-mosque.JPG").read_bytes() == b"a"
+    assert out == ["1000-garden.JPG", "1001-garden.JPG"]
+    assert (tmp_path / "work" / "output" / "1000-garden.JPG").read_bytes() == b"a"
     assert sorted(p.name for p in (tmp_path / "work" / "not-chosen").glob("*.JPG")) == ["c.JPG"]
 
 
@@ -347,19 +347,19 @@ def test_labels_follow_photos_and_are_safe_for_file_names(tmp_path, monkeypatch)
 
     monkeypatch.setattr(curate, "WORK", tmp_path)
     (tmp_path / "stacks.json").write_text(json.dumps([
-        {"id": 0, "label": "goereme", "place": "Goereme", "scene": "", "photos": ["a", "b"]},
-        {"id": 1, "label": "goereme", "place": "Goereme", "scene": "", "photos": ["c"]},
+        {"id": 0, "label": "oldtown", "place": "Oldtown", "scene": "", "photos": ["a", "b"]},
+        {"id": 1, "label": "oldtown", "place": "Oldtown", "scene": "", "photos": ["c"]},
     ]))
-    assert curate.set_label("0", "b", "../Hot Air/Balloon") == "goereme-hot-air-balloon"
-    assert curate.set_label(1, "c", "rocks") == "goereme-rocks"
+    assert curate.set_label("0", "b", "../Red Front/Door") == "oldtown-red-front-door"
+    assert curate.set_label(1, "c", "rocks") == "oldtown-rocks"
     for stack, stem, word in (("0", "c", "x"), ("9", "a", "x"), ("0", "a", "///")):
         with pytest.raises(ValueError):
             curate.set_label(stack, stem, word)
 
     labels = json.loads((tmp_path / "labels.json").read_text())
-    renumbered = [{"id": 7, "label": "goereme", "place": "Goereme", "scene": "", "photos": ["b", "a"]}]
+    renumbered = [{"id": 7, "label": "oldtown", "place": "Oldtown", "scene": "", "photos": ["b", "a"]}]
     curate.apply_labels(renumbered, labels)
-    assert renumbered[0]["label"] == "goereme-hot-air-balloon"
+    assert renumbered[0]["label"] == "oldtown-red-front-door"
 
 
 def test_sheets_then_words_label_the_stacks(tmp_path, monkeypatch):

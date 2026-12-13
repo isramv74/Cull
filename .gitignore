@@ -1,5 +1,4 @@
 .DS_Store
-.superpowers/
 work/.venv/
 work/thumbs/
 work/output/
@@ -10,16 +9,9 @@ work/picks.json
 work/review.html
 __pycache__/
 
-work/yolov8n.pt
-work/tmp/
 work/selected/
-work/analysis/
-work/faces.json
 work/times.json
 work/gps.json
 work/source.txt
-work/people.json
-work/posing.json
-work/original_labels.json
 work/labels.json
 work/sheets/

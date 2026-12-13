@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Photo culling pipeline: stack a folder of trip photos, review picks in the browser, export JPGs.
+"""Photo culling pipeline: stack a folder of trip photos, review picks in the browser, copy out the originals.
 
-    curate.py run --src <photo folder> [--out <dir>]    build everything, then
-    curate.py serve [--out <dir>]                       pick in the browser, then
-    curate.py export [--out <dir>]                      (reads <out>/picks.json)
-    curate.py fixdates [--out <dir>] [--apply|--undo]   correct a camera clock inside the originals
+    curate.py run --src <photo folder> --out <dir>      build everything, then
+    curate.py serve --out <dir>                         pick in the browser, then
+    curate.py export --out <dir>                        (reads <out>/picks.json)
+    curate.py fixdates --out <dir> [--apply|--undo]     correct a camera clock inside the originals
 """
 import argparse
 import bisect
@@ -35,7 +35,7 @@ def configure(src, out):
     THUMBS = out / "thumbs"
 
 
-configure(None, Path(__file__).parent)
+SRC = WORK = THUMBS = None  # set by configure()
 
 
 def resolve_source(src, out):
@@ -964,8 +964,8 @@ def label_cmd():
 
 
 def serve_cmd(port=8765):
-    """Localhost only: serves work/, opens an original in the default app (GET /open?stem=...),
-    and copies selected thumbnails into work/selected/ (POST /copy-selected)."""
+    """Localhost only: serves <out>/, opens an original in the default app (GET /open?stem=...),
+    and copies selected thumbnails into <out>/selected/ (POST /copy-selected)."""
     import shutil
     from functools import partial
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -1202,7 +1202,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=list(COMMANDS))
     ap.add_argument("--src", help="photo folder (remembered in <out>/source.txt)")
-    ap.add_argument("--out", type=Path, default=Path(__file__).parent, help="where everything is written (default: next to the script)")
+    ap.add_argument("--out", type=Path, required=True, help="where everything is written")
     ap.add_argument("--port", type=int, default=8765, help="port for serve (default: 8765)")
     ap.add_argument("--apply", action="store_true", help="fixdates: change the original files")
     ap.add_argument("--undo", action="store_true", help="fixdates: put the original dates back")

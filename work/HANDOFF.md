@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (pushed, not merged into `master`) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 36 passing
+**Updated:** 2026-12-13 · **Branch:** `master` · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 36 passing
 
 ## State
 
@@ -13,8 +13,6 @@ The pipeline works end to end: `run` → label → `serve` → pick → `export`
 - `export` copies original files, never converts; the copy button can run it. Page messages stay until dismissed.
 - The undo log of an applied date fix can live in `.metadata/` inside the photo folder; copy it into an output folder to use `--undo`.
 
-The latest batch was run with all of this, picked and exported. A review server may still be running on port 8765.
-
 ## Start a new batch
 
 ```
@@ -25,6 +23,7 @@ Then follow `skills/photo-cull/SKILL.md` (clock check, labels, review, export) o
 
 ## Rules from the user
 
+- Anything about one photo project (notes, picks, undo log) goes in `.metadata/` inside its photo folder, not in this repo.
 - Every batch starts from scratch: its own output folder, fresh labels, no comparing with earlier sets.
 - Long commands get a 30-minute cap and visible progress; fix a failing command before rerunning it.
 - The photo folder is read-only, except `fixdates --apply` after a yes for that folder.
@@ -43,4 +42,3 @@ Then follow `skills/photo-cull/SKILL.md` (clock check, labels, review, export) o
 - `<out>/datefix.jsonl` is the only record for `fixdates --undo`. Do not delete it in a cleanup.
 - `export` copies every unpicked original to `<out>/not-chosen/`, which can be many GB.
 - The review page saves selections in the browser per output folder; it does not read `picks.json`.
-- `work/` itself still holds the first trip's data (gitignored), including hand-made labels; `work/tmp/before-rewrite.bundle` is the backup of the old git history, whose per-project commits are still reachable by ID on GitHub.

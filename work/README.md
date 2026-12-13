@@ -14,7 +14,7 @@ work/.venv/bin/python work/curate.py serve --out <dir>                      # pi
 work/.venv/bin/python work/curate.py export --out <dir>                     # <dir>/output and <dir>/not-chosen
 ```
 
-- `--out` defaults to ``. `--src` is remembered in `<dir>/source.txt`; one output folder belongs to one source.
+- `--out` is required. `--src` is remembered in `<dir>/source.txt`; one output folder belongs to one source.
 - The source folder is never written to, and `--src` and `--out` may not contain each other.
 - Videos (MOV, MP4) and PNGs are not stacked or ranked: they are listed at the end of the review page, unselected (videos show their length, place and time; under 3 s is marked "very short"), and export treats them like photos. A video named like a photo (a Live Photo clip) is left out.
 - Photos: ARW, HEIC, JPG, JPEG. A RAW+JPG/HEIC pair counts as one photo and the RAW (ARW) is used; the other file is ignored, also by `not-chosen`. Other same-name files (HEIC+JPG) are refused.
@@ -33,7 +33,7 @@ work/.venv/bin/python work/curate.py export --out <dir>                     # <d
 
 ## The pipeline (work/curate.py)
 
-One file with subcommands. `run` covers `thumbnails` to `sheets` except `rank`. Paths below are inside `<out>` (default ``):
+One file with subcommands. `run` covers `thumbnails` to `sheets` except `rank`. Paths below are inside `<out>`:
 
 | Subcommand | What it does |
 |------------|--------------|
@@ -68,7 +68,7 @@ Per stack, normalize: sharpness (laplacian variance), exposure (`1 − min(1, |b
 Static HTML, relative thumbnail paths. One `<section>` per stack; every photo as a thumbnail; the suggested pick marked `suggested`. **Multi-select per stack**: click a thumbnail to toggle it as picked. Suggested photos start selected, and selections are saved in the browser (`localStorage`, by photo stem), so a reload or a regenerated page keeps them. A list of stacks on the right shows a thumbnail (the top suggestion) and selected/total for each, jumps to it on click, highlights the current one, and has place headers in chronological order; a reload starts at the top. Each stack has **Select all** and **Clear** buttons; **Clear all** in the top bar (asks first) clears every selection. **Copy selected thumbnails (N)** copies every selected thumbnail to `selected/` (needs the helper; the destination is fixed, so the page can't write elsewhere). **Double-click** a thumbnail to open the original in its default app (Preview/Photos) — this needs the local helper, so run `.venv/bin/python work/curate.py serve` and open `http://127.0.0.1:8765/review.html` (localhost only, read-only). A sort dropdown reorders stacks in the browser: chronological (default, by first photo's capture time), most photos, label A–Z, sharpest or softest suggestion. Sorting is client-side, so it needs no regeneration. Each photo shows two ratings as 0–5 emojis: ✨ sharpness (0 = worst 10% of Laplacian variance, too blurry, no emoji; 1–5 = quintiles of the rest), and 📸 technical rating (same scheme: worst 10% = 0; quintiles of the rank weights: sharpness, exposure, saturation). 📸 is technical only; it can't judge content or composition, so the human pick decides. The first `review` is slow because it reads capture times with `sips`. Messages stay until clicked, Esc or the next one. A "Copy picks JSON" button copies the picks, then asks whether to save `picks.json` and run `export` (needs the helper). It serializes picks as:
 
 ```json
-{"252": ["Turquia - 1002 of 1988", "Turquia - 1015 of 1988"]}
+{"12": ["IMG_0001", "IMG_0002"]}
 ```
 
 (stack id → array of photo stems; only stacks with ≥1 pick are included.) Solo stacks (1-photo) are grouped in a final "Solo" section. The user pastes this into `picks.json`.
