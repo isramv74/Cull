@@ -17,6 +17,18 @@ def test_dhash_identical_images_distance_zero():
     assert hash_distance(h, h) == 0
 
 
+def test_thumbnails_keep_shape_and_come_from_the_analysis_copy(tmp_path, monkeypatch):
+    import curate
+    src = tmp_path / "src"
+    src.mkdir()
+    Image.new("RGB", (400, 200), "red").save(src / "a.JPG")
+    for name, path in (("SRC", src), ("THUMBS", tmp_path / "thumbs"), ("ANALYSIS", tmp_path / "analysis")):
+        monkeypatch.setattr(curate, name, path)
+    curate.thumbnails()
+    assert Image.open(tmp_path / "thumbs" / "a.jpg").size == (160, 80)
+    assert Image.open(tmp_path / "analysis" / "a.jpg").size == (1600, 800)
+
+
 def test_dhash_different_images_distance_positive():
     a = Image.new("RGB", (64, 64), (200, 200, 200))
     for x in range(32):
@@ -135,6 +147,13 @@ def test_fill_places_inherits_from_neighbours_in_time():
     from curate import fill_places
     assert fill_places([None, "A", None, "B", None]) == ["A", "A", "A", "B", "B"]
     assert fill_places([None, None]) == [None, None]
+
+
+def test_listed_places_takes_the_majority_and_skips_unlisted():
+    from curate import listed_places
+    listed = {"a.HEIC": "A", "b.HEIC": "B", "c.ARW": "B"}
+    assert listed_places(["a.HEIC", "b.HEIC", "c.ARW", "d.JPG"], listed) == "B"
+    assert listed_places(["d.JPG"], listed) is None
 
 
 def test_slug_is_ascii_and_dashed():

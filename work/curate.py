@@ -95,11 +95,12 @@ def sips_jpeg(src, out, *resize):
 
 def thumbnails():
     photos = find_photos()
+    analysis_images()  # each original is converted once; thumbnails are shrunk from this copy
     THUMBS.mkdir(exist_ok=True)
     todo = [p for p in photos if not (THUMBS / (p.stem + ".jpg")).exists()]
 
     def one(src):
-        sips_jpeg(src, THUMBS / (src.stem + ".jpg"), "-z", "160", "160")
+        sips_jpeg(ANALYSIS / (src.stem + ".jpg"), THUMBS / (src.stem + ".jpg"), "-Z", "160")
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         list(progress(ex.map(one, todo), len(todo), "thumbnails"))
@@ -349,7 +350,7 @@ HTML_HEAD = """<!DOCTYPE html>
   #nav button:hover { background: #2d6a4f; }
   .grid { display: flex; flex-wrap: wrap; gap: 10px; }
   .cell { position: relative; cursor: pointer; border-radius: 6px; overflow: hidden; border: 2px solid transparent; }
-  .cell img { width: 160px; height: 160px; object-fit: cover; display: block; }
+  .cell img { width: 160px; height: 160px; object-fit: contain; display: block; }
   .cell.suggest { border-color: #457b9d; }
   .cell.picked { border-color: #ffd166; box-shadow: 0 0 0 3px #ffd166; }
   .badge { position: absolute; top: 4px; left: 4px; background: #457b9d; color: #fff; font-size: 0.65em; padding: 2px 6px; border-radius: 4px; }
@@ -861,8 +862,15 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", ascii_).strip("-")
 
 
+def listed_places(photos, listed):
+    """Most common name among a stack's photos, or None. listed: {file name: place}."""
+    hits = Counter(listed[f] for f in photos if f in listed)
+    return hits.most_common(1)[0][0] if hits else None
+
+
 def name_cmd():
-    """Labels stacks '<place>-<scene>'. Place = nearest populated place (offline GeoNames data, nothing sent anywhere)."""
+    """Labels stacks '<place>-<scene>'. Place = <source>/locations.json ([{"file", "location"}]) if present,
+    else the nearest populated place (offline GeoNames data, nothing sent anywhere)."""
     import reverse_geocoder as rg
     stacks = json.loads((WORK / "stacks.json").read_text())
     paths = {p.stem: p for p in find_photos()}
@@ -884,13 +892,16 @@ def name_cmd():
     found = [tuple(c) for c in coords if c]
     hits = iter(rg.search(found, mode=1) if found else [])
     raw = [next(hits)["name"] if c else None for c in coords]
+    listed = {e["file"]: e["location"] for e in read_json(SRC / "locations.json", []) if e.get("location")}
+    if listed:  # its names replace the town names altogether; unlisted stacks take the neighbour's
+        raw = [listed_places([paths[n].name for n in s["photos"]], listed) for s in order]
     for s, place in zip(order, fill_places(raw)):
         s["scene"] = s.get("scene", s["label"])
         s["place"] = place
         s["label"] = "-".join(x for x in (slug(place or ""), s["scene"]) if x)
     apply_labels(stacks, read_json(WORK / "labels.json", {}))
     (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
-    print(f"name: {sum(1 for p in raw if p)} of {len(stacks)} stacks have GPS; "
+    print(f"name: {sum(1 for p in raw if p)} of {len(stacks)} stacks have {'a listed location' if listed else 'GPS'}; "
           f"{len({s['place'] for s in stacks if s['place']})} places")
 
 
@@ -949,7 +960,7 @@ def sheets_cmd():
             stem = st.get("suggestion") or st["photos"][0]
             x, y = i % SHEET_COLS * SHEET_CELL, i // SHEET_COLS * SHEET_CELL
             thumb = ImageOps.exif_transpose(Image.open(THUMBS / f"{stem}.jpg"))  # sips keeps the rotation as a tag
-            sheet.paste(thumb.convert("RGB").resize((SHEET_CELL - 4,) * 2), (x + 2, y + 2))
+            sheet.paste(ImageOps.pad(thumb.convert("RGB"), (SHEET_CELL - 4,) * 2), (x + 2, y + 2))
             draw.rectangle((x + 2, y + 2, x + 66, y + 30), fill="black")
             draw.text((x + 6, y + 4), str(st["id"]), fill="yellow", font=font)
             index[str(st["id"])] = stem
