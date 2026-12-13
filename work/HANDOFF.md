@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (not merged or pushed) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 33 passing
+**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (not merged or pushed) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 35 passing
 
 ## State
 

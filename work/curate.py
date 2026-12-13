@@ -9,6 +9,7 @@
 import argparse
 import bisect
 import json
+import mmap
 import os
 import re
 import subprocess
@@ -97,6 +98,37 @@ def extra_thumbnails():
         scale = 160 / max(frame.shape[:2])
         cv2.imwrite(str(THUMBS / (p.stem + ".jpg")), cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA))
     print(f"extras: {len(extras['videos'])} videos, {len(extras['png'])} png")
+
+
+SHORT_VIDEO_S = 3  # videos shorter than this are marked: likely accidents
+
+
+def duration_text(seconds):
+    m, s = divmod(round(seconds), 60)
+    return f"{m}:{s:02d}"
+
+
+def video_seconds(path):
+    """Length of a video in seconds, or None if it cannot be read."""
+    import cv2
+    v = cv2.VideoCapture(str(path))
+    frames, fps = v.get(cv2.CAP_PROP_FRAME_COUNT), v.get(cv2.CAP_PROP_FPS)
+    return frames / fps if frames > 0 and fps > 0 else None
+
+
+def video_taken(path):
+    """Local capture time from the date-with-offset text that phones write into videos, or None."""
+    if not path.stat().st_size:
+        return None
+    with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        m = re.search(rb"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)[+-]\d{4}", data)
+        return datetime.fromisoformat(m[1].decode()) if m else None
+
+
+def nearest_place(taken, places, max_gap=timedelta(hours=1)):
+    """places: [(capture time, place)] of the photos. The place of the photo nearest in time, or ""."""
+    near = min(places, key=lambda x: abs(x[0] - taken), default=None)
+    return near[1] if near and abs(near[0] - taken) <= max_gap else ""
 
 
 def skipped_files():
@@ -631,11 +663,24 @@ def review_cmd():
                 f' <button class="sel-all">Select all</button> <button class="sel-sug">Select suggested</button> <button class="clr">Clear</button></h2>'
                 f'<div class="grid">{"".join(cells)}</div></section>')
 
+    places = [(times[n], s["place"]) for s in stacks if s.get("place") for n in s["photos"] if times[n]]
+
     def extra_section(kind, files):
         title = {"videos": "Videos", "png": "PNG images"}[kind]
-        mark = '<span class="badge">video</span>' if kind == "videos" else ""
+        def mark(p):
+            if kind != "videos":
+                return ""
+            sec = video_seconds(p)
+            short = " · very short" if sec is not None and sec < SHORT_VIDEO_S else ""
+            return f'<span class="badge">▶ {duration_text(sec) if sec is not None else "video"}{short}</span>'
+        def about(p):  # videos: where and when
+            taken = video_taken(p) if kind == "videos" else None
+            if not taken:
+                return ""
+            lines = [x for x in (nearest_place(taken, places), taken.strftime("%m-%d %H:%M")) if x]
+            return f'<div class="name">{"<br>".join(escape(x) for x in lines)}</div>'
         cells = [f'<div class="cell" data-stack="{kind}"><img src="thumbs/{escape(p.stem)}.jpg" data-name="{escape(p.stem)}">'
-                 f'{mark}<div class="name">{escape(p.name)}</div></div>' for p in files]
+                 f'{mark(p)}<div class="name">{escape(p.name)}</div>{about(p)}</div>' for p in files]
         return (f'<section data-label="{title}" data-thumb="{escape(files[0].stem)}"><h2 style="color:#aaa">{title} ({len(files)}) <span class="cnt"></span>'
                 f' <button class="sel-all">Select all</button> <button class="clr">Clear</button></h2><div class="grid">{"".join(cells)}</div></section>')
 

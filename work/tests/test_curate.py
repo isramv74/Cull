@@ -183,6 +183,31 @@ def test_merge_solos_joins_the_nearest_group_at_the_same_place():
     assert [s["id"] for s in out] == [0, 1, 2, 3]
 
 
+def test_video_duration_reads_length_and_tolerates_bad_files(tmp_path):
+    import cv2
+    from curate import duration_text, video_seconds
+    assert [duration_text(s) for s in (0.4, 9, 75)] == ["0:00", "0:09", "1:15"]
+    clip = tmp_path / "v.mp4"
+    w = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 64))
+    for _ in range(30):
+        w.write(np.zeros((64, 64, 3), np.uint8))
+    w.release()
+    assert round(video_seconds(clip)) == 3
+    (tmp_path / "bad.mov").write_bytes(b"x")
+    assert video_seconds(tmp_path / "bad.mov") is None
+
+
+def test_video_place_and_time(tmp_path):
+    from curate import nearest_place, video_taken
+    (tmp_path / "v.mov").write_bytes(b"xx date 2020-01-02T03:04:05+0100 yy")
+    (tmp_path / "none.mov").write_bytes(b"xx")
+    taken = video_taken(tmp_path / "v.mov")
+    assert taken == datetime(2020, 1, 2, 3, 4, 5) and video_taken(tmp_path / "none.mov") is None
+    places = [(taken - timedelta(minutes=50), "A"), (taken + timedelta(minutes=10), "B")]
+    assert nearest_place(taken, places) == "B"
+    assert nearest_place(taken + timedelta(days=1), places) == "" and nearest_place(taken, []) == ""
+
+
 def test_rank_levels_worst_tenth_is_zero():
     from curate import rank_levels
     lv = rank_levels(list(range(100)))
