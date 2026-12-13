@@ -16,6 +16,8 @@ The tool is `work/curate.py` in this repo. The repo root is two folders above th
    - A solo photo joins the group at the same place nearest in time, if within 15 minutes.
    - Videos and PNGs are listed at the end of the review page, unselected. Live Photo clips are left out.
 4. Camera clock: if `run` printed `clock: ... adding N h`, run `work/.venv/bin/python work/curate.py fixdates --out <out>` (plan only). Tell the user the offset, how many originals would change (dates inside the file and Finder's Created date) and the example, and ask. Only after a yes, run it again with `--apply`. Report the log, `<out>/datefix.jsonl`; `--undo` restores the files. No `clock:` line means nothing to fix.
+   - Limits: only a file type with no GPS (a separate camera) is checked against the phone photos; whole hours only, one offset per file type; videos are not corrected.
+   - Once applied, do not apply again for that folder, and keep `datefix.jsonl` when cleaning up: it is the only way to undo.
 5. Label (optional). Say that the thumbnail sheets will be sent to the model and get a yes. Then view `<out>/sheets/sheet-*.jpg`, write `<out>/sheets/words.json` as `{"<number>": "<one scene word>"}` (check the last numbers match their pictures), and run `work/.venv/bin/python work/curate.py label --out <out>`. If you cannot see images, skip this and say so.
 6. Review: start `work/.venv/bin/python work/curate.py serve --out <out> --port <port>` in the background and give the user `http://127.0.0.1:<port>/review.html`.
 7. The user picks, clicks **Copy picks JSON**, and pastes it to you or saves it as `<out>/picks.json`. Never invent picks.

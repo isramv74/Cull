@@ -33,19 +33,17 @@ work/.venv/bin/python work/curate.py export --out <dir>                     # <d
 
 ## The pipeline (work/curate.py)
 
-One file with subcommands. `run` covers `thumbnails` to `sheets` except `rank` (`bursts` ranks). Paths below are inside `<out>` (default ``):
+One file with subcommands. `run` covers `thumbnails` to `sheets` except `rank`. Paths below are inside `<out>` (default ``):
 
 | Subcommand | What it does |
 |------------|--------------|
-| `thumbnails` | Converts every source photo once to a 1600px copy in `analysis/1600/`, then shrinks that to a JPEG with a 160px longest edge in `thumbs/` (via `sips`, 8 workers). Shape is kept. Existing files are skipped: delete `thumbs/` to remake them. |
+| `thumbnails` | Converts every source photo to a JPEG with a 160px longest edge in `thumbs/` (via `sips`, 8 workers). Shape is kept. Existing files are skipped: delete `thumbs/` to remake them. |
 | `extras` | Makes `thumbs/` images for videos (first frame) and PNGs. |
 | `features` | Computes per-photo features into `features.json`: dHash (64-bit), HSV histogram (36 bins), mean RGB, Laplacian variance (sharpness), brightness, saturation. |
 | `episodes` | Clusters photos into scene stacks (see below). Writes `stacks.json`. Deterministic. |
 | `rank` | Per stack, normalizes laplacian / exposure / saturation and writes the best-ranked photo as `suggestion`. Score = 0.5·sharpness + 0.3·exposure + 0.2·saturation. |
-| `faces` | Haar face detection on 1600px copies in `analysis/1600/`. A **main subject** is a face ≥12% of image width, centred (x 20–80%, y 15–85%), with at most 2 such faces in frame, and if there are 2 the main one is ≥1.5× the other's width (see `main_subject`). Only main-subject photos get a 🥹 0–5 rating from the smile (`smile_level`). Writes `faces.json` with `central`, `faces` (count of faces ≥12% wide) and `expr`. Haar smile is weak: the level grades detector confidence, not real emotion. |
-| `bursts` | Moves bursts of central-subject shots (≤3 s apart, dHash distance ≤0.25) out of their stacks into their own stacks (same name, flagged `burst` in `stacks.json`). Skips burst stacks, so re-runs are safe. Renumbers stack ids. |
 | `name` | Labels each stack `<place>-<scene>`. Place = the name in `locations.json` in the photo folder (`[{"file": ..., "location": ...}]`, most common in the stack) if present; else the nearest populated place from GPS (offline GeoNames data via `reverse_geocoder`; nothing leaves the machine). Stacks without GPS take the nearest place in time. Caches GPS in `gps.json`. |
-| `merge` | Moves each solo photo into the group at the same place nearest in time, if within 15 minutes (not into bursts), then renumbers by date and re-ranks. `run` does it after `name`. |
+| `merge` | Moves each solo photo into the group at the same place nearest in time, if within 15 minutes, then renumbers by date and re-ranks. `run` does it after `name`. |
 | `review` | Generates the static HTML review page (see below). |
 | `serve` | Localhost helper for the review page: double-click opens originals, copy-selected writes thumbnails to `selected/`. |
 | `export` | Reads `picks.json`, validates it against `stacks.json` (fails loudly on unknown stack/photo or duplicate pick), converts each pick to `output/<num>-<label>.jpg` (ARW/HEIC via `sips`, JPG copied as-is), and copies every unpicked original to `not-chosen/`. Regenerates both dirs each run. |
@@ -67,7 +65,7 @@ Per stack, normalize: sharpness (laplacian variance), exposure (`1 − min(1, |b
 
 ## Review page (work/review.html)
 
-Static HTML, relative thumbnail paths. One `<section>` per stack; every photo as a thumbnail; the suggested pick marked `suggested`. **Multi-select per stack**: click a thumbnail to toggle it as picked. Suggested photos start selected, and selections are saved in the browser (`localStorage`, by photo stem), so a reload or a regenerated page keeps them. A list of stacks on the right shows a thumbnail (the top suggestion) and selected/total for each, jumps to it on click, highlights the current one, and has place headers in chronological order; a reload starts at the top. Each stack has **Select all** and **Clear** buttons; **Clear all** in the top bar (asks first) clears every selection. **Copy selected thumbnails (N)** copies every selected thumbnail to `selected/` (needs the helper; the destination is fixed, so the page can't write elsewhere). **Double-click** a thumbnail to open the original in its default app (Preview/Photos) — this needs the local helper, so run `.venv/bin/python work/curate.py serve` and open `http://127.0.0.1:8765/review.html` (localhost only, read-only). A sort dropdown reorders stacks in the browser: chronological (default, by first photo's capture time), most photos, label A–Z, sharpest or softest suggestion. Sorting is client-side, so it needs no regeneration. Each photo shows three ratings as 0–5 emojis: ✨ sharpness (0 = worst 10% of Laplacian variance, too blurry, no emoji; 1–5 = quintiles of the rest), 🥹 expression (central faces only, see `faces`; 0 = no smile found, so no emoji; 1 = faint, 5 = strong smile), and 📸 technical rating (same scheme: worst 10% = 0; quintiles of the rank weights: sharpness, exposure, saturation). 📸 is technical only; it can't judge content or composition, so the human pick decides. The first `review` is slow because it reads capture times with `sips`. A "Copy picks JSON" button serializes picks as:
+Static HTML, relative thumbnail paths. One `<section>` per stack; every photo as a thumbnail; the suggested pick marked `suggested`. **Multi-select per stack**: click a thumbnail to toggle it as picked. Suggested photos start selected, and selections are saved in the browser (`localStorage`, by photo stem), so a reload or a regenerated page keeps them. A list of stacks on the right shows a thumbnail (the top suggestion) and selected/total for each, jumps to it on click, highlights the current one, and has place headers in chronological order; a reload starts at the top. Each stack has **Select all** and **Clear** buttons; **Clear all** in the top bar (asks first) clears every selection. **Copy selected thumbnails (N)** copies every selected thumbnail to `selected/` (needs the helper; the destination is fixed, so the page can't write elsewhere). **Double-click** a thumbnail to open the original in its default app (Preview/Photos) — this needs the local helper, so run `.venv/bin/python work/curate.py serve` and open `http://127.0.0.1:8765/review.html` (localhost only, read-only). A sort dropdown reorders stacks in the browser: chronological (default, by first photo's capture time), most photos, label A–Z, sharpest or softest suggestion. Sorting is client-side, so it needs no regeneration. Each photo shows two ratings as 0–5 emojis: ✨ sharpness (0 = worst 10% of Laplacian variance, too blurry, no emoji; 1–5 = quintiles of the rest), and 📸 technical rating (same scheme: worst 10% = 0; quintiles of the rank weights: sharpness, exposure, saturation). 📸 is technical only; it can't judge content or composition, so the human pick decides. The first `review` is slow because it reads capture times with `sips`. A "Copy picks JSON" button serializes picks as:
 
 ```json
 {"252": ["Turquia - 1002 of 1988", "Turquia - 1015 of 1988"]}
@@ -77,5 +75,4 @@ Static HTML, relative thumbnail paths. One `<section>` per stack; every photo as
 
 ## Known limits
 
-- Photos saved sideways with no EXIF orientation tag show rotated, and face detection misses them.
-- The smile rating is weak: it grades detector confidence, not emotion.
+- Photos saved sideways with no EXIF orientation tag show rotated.

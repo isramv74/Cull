@@ -24,17 +24,14 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 import pillow_heif
 pillow_heif.register_heif_opener()
 
-ANALYSIS_PX = 1600  # longest edge of the face-detection copies (thumbnails are too small)
-MODELS = Path(__file__).parent / "models"  # OpenCV Haar cascades (BSD licence); ships with the script
 PHOTO_EXTS = {".ARW", ".HEIC", ".JPG", ".JPEG"}
 
 
 def configure(src, out):
     """Set the source folder (read-only) and the output folder every command writes to."""
-    global SRC, WORK, THUMBS, ANALYSIS
+    global SRC, WORK, THUMBS
     SRC, WORK = src, out
     THUMBS = out / "thumbs"
-    ANALYSIS = out / "analysis" / str(ANALYSIS_PX)  # size in the path: changing it never reuses old copies
 
 
 configure(None, Path(__file__).parent)
@@ -127,12 +124,11 @@ def sips_jpeg(src, out, *resize):
 
 def thumbnails():
     photos = find_photos()
-    analysis_images()  # each original is converted once; thumbnails are shrunk from this copy
     THUMBS.mkdir(exist_ok=True)
     todo = [p for p in photos if not (THUMBS / (p.stem + ".jpg")).exists()]
 
     def one(src):
-        sips_jpeg(ANALYSIS / (src.stem + ".jpg"), THUMBS / (src.stem + ".jpg"), "-Z", "160")
+        sips_jpeg(src, THUMBS / (src.stem + ".jpg"), "-Z", "160")
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         list(progress(ex.map(one, todo), len(todo), "thumbnails"))
@@ -391,8 +387,7 @@ HTML_HEAD = """<!DOCTYPE html>
   .clr { background: #6c757d; }
   .clr:hover { background: #868e96; }
   .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
-  .face { position: absolute; top: 28px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; }
-  .rate { position: absolute; top: 52px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
+  .rate { position: absolute; top: 28px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
   #toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #2d6a4f; color: #fff; font-size: 1.2em; font-weight: bold; padding: 16px 28px; border-radius: 10px; box-shadow: 0 4px 20px #000a; opacity: 0; transition: opacity .3s; z-index: 20; pointer-events: none; }
   #toast.err { background: #c1121f; }
@@ -582,7 +577,6 @@ def review_cmd():
     from concurrent.futures import ThreadPoolExecutor
     stacks = json.loads((WORK / "stacks.json").read_text())
     features = json.loads((WORK / "features.json").read_text())
-    faces = json.loads((WORK / "faces.json").read_text()) if (WORK / "faces.json").exists() else {}
     paths = {p.stem: p for p in find_photos()}
     names = sorted({n for s in stacks for n in s["photos"]})
     times = capture_times(names, paths)
@@ -606,10 +600,6 @@ def review_cmd():
         badge = '<span class="badge">suggested</span>' if sug else ""
         lvl = sharp_level[name]
         stars = f'<span class="stars" title="sharpness {lvl}/5">{"✨" * lvl}</span>'
-        face = faces.get(name, {})
-        if face.get("central"):  # 🥹 only for photos with a central subject
-            ex = face["expr"]
-            stars += f'<span class="face" title="expression {ex}/5 ({face["faces"]} central face)">{"🥹" * ex}</span>'
         q = quality[name]
         stars += f'<span class="rate" title="technical rating {q}/5">{"📸" * q}</span>'
         return (f'<div class="cell{suggest}" data-stack="{stack_id}"><img src="thumbs/{escape(name)}.jpg" data-name="{escape(name)}">'
@@ -720,70 +710,6 @@ def export_cmd():
     print(f"export: {len(picked)} exported to {out_dir}, {not_chosen} copied to {not_dir}, {len(paths)} total")
 
 
-SMILE_LEVELS = ((5, 22), (4, 15), (3, 10), (2, 5), (1, 3))  # (level, Haar minNeighbors): stricter match = bigger smile
-
-
-def smile_level(mouth_roi, fw, smile):
-    """0 = no smile found (no emoji); 1-5 = faint to strong smile. Haar smile is weak: this grades detector confidence, not emotion."""
-    for level, min_neighbors in SMILE_LEVELS:
-        if len(smile.detectMultiScale(mouth_roi, 1.7, min_neighbors, minSize=(max(12, fw // 4),) * 2)):
-            return level
-    return 0
-
-
-def analysis_images():
-    ANALYSIS.mkdir(parents=True, exist_ok=True)
-    todo = [p for p in find_photos() if not (ANALYSIS / (p.stem + ".jpg")).exists()]
-
-    def one(src):  # sips -Z: longest edge, aspect kept
-        sips_jpeg(src, ANALYSIS / (src.stem + ".jpg"), "-Z", str(ANALYSIS_PX))
-
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        list(progress(ex.map(one, todo), len(todo), "face images"))
-
-
-MIN_FACE_WIDTH = 0.12  # a face must be >= 12% of image width to count (background people are smaller)
-MAX_FACES = 2          # more qualifying faces than this is a crowd, not a clear subject
-MAIN_RATIO = 1.5       # with two faces, the main one must be 1.5x the width of the other
-
-
-def main_subject(boxes, w, h):
-    """boxes: detector output [(x, y, fw, fh)]. Returns (main face box or None, qualifying face count).
-    A main subject is one face, centred, and clearly bigger than anyone else in the frame."""
-    big = sorted((b for b in boxes if b[2] / w >= MIN_FACE_WIDTH), key=lambda b: b[2], reverse=True)
-    if not big or len(big) > MAX_FACES:
-        return None, len(big)
-    if len(big) == 2 and big[0][2] < MAIN_RATIO * big[1][2]:
-        return None, len(big)  # two similar people: no single main subject
-    x, y, fw, fh = big[0]
-    cx, cy = (x + fw / 2) / w, (y + fh / 2) / h
-    if 0.2 <= cx <= 0.8 and 0.15 <= cy <= 0.85:
-        return big[0], len(big)
-    return None, len(big)
-
-
-def faces_cmd():
-    import cv2
-    analysis_images()
-    load = lambda f: cv2.CascadeClassifier(str(MODELS / f))
-    face, smile = load("haarcascade_frontalface_default.xml"), load("haarcascade_smile.xml")
-    out = {}
-    images = sorted(ANALYSIS.glob("*.jpg"))
-    for img in progress(images, len(images), "faces"):
-        gray = cv2.equalizeHist(cv2.imread(str(img), cv2.IMREAD_GRAYSCALE))
-        h, w = gray.shape
-        boxes = face.detectMultiScale(gray, 1.1, 5, minSize=(int(w * 0.04),) * 2)
-        main, n_big = main_subject([tuple(map(int, b)) for b in boxes], w, h)
-        expr = 0
-        if main:
-            x, y, fw, fh = main
-            expr = smile_level(gray[y + fh // 2:y + fh, x:x + fw], fw, smile)
-        out[img.stem] = {"central": main is not None, "faces": n_big, "expr": expr}
-    (WORK / "faces.json").write_text(json.dumps(out))
-    n = sum(1 for v in out.values() if v["central"])
-    print(f"faces: {n} photos with a central subject of {len(out)}")
-
-
 def capture_times(names, paths):
     """Capture time per photo (datetime or None), cached in work/times.json: sips is slow."""
     cache_file = WORK / "times.json"
@@ -798,56 +724,6 @@ def capture_times(names, paths):
     clock = read_json(WORK / "clock.json", {})  # hours a camera clock is off, found when stacking
     return {n: datetime.fromisoformat(cache[n]) + timedelta(hours=clock.get(paths[n].suffix.lower(), 0))
             if cache[n] else None for n in names}
-
-
-def find_bursts(items, gap_s=3, max_dist=0.25):
-    """items: [(name, datetime, dhash)] sorted by time. Runs of >=2 shots taken within gap_s
-    of each other that look alike (dHash distance <= max_dist). Returns lists of names."""
-    runs, cur = [], []
-    for item in items:
-        if cur and (item[1] - cur[-1][1]).total_seconds() <= gap_s and hash_distance(item[2], cur[-1][2]) <= max_dist:
-            cur.append(item)
-            continue
-        if len(cur) >= 2:
-            runs.append([n for n, _, _ in cur])
-        cur = [item]
-    if len(cur) >= 2:
-        runs.append([n for n, _, _ in cur])
-    return runs
-
-
-def bursts_cmd():
-    """Moves bursts of central-subject photos into their own stacks, flagged "burst" (not in the name)."""
-    stacks = json.loads((WORK / "stacks.json").read_text())
-    features = json.loads((WORK / "features.json").read_text())
-    faces = json.loads((WORK / "faces.json").read_text())
-    paths = {p.stem: p for p in find_photos()}
-    names = sorted({n for s in stacks for n in s["photos"]})
-    times = capture_times(names, paths)
-
-    out, bursts = [], []
-    for s in stacks:
-        if s.get("burst") or len(s["photos"]) < 2:  # re-runs leave these alone
-            out.append(s)
-            continue
-        items = sorted(((n, times[n], features[n]["hash"]) for n in s["photos"]
-                        if faces.get(n, {}).get("central") and times[n]), key=lambda x: x[1])
-        runs = find_bursts(items)
-        in_run = {n for r in runs for n in r}
-        rest = [n for n in s["photos"] if n not in in_run]
-        if rest:
-            out.append({**s, "photos": rest, "suggestion": None})
-        for r in runs:
-            scene = s.get("scene", s["label"])
-            bursts.append({"label": s["label"], "scene": scene, "place": s.get("place"), "burst": True,
-                           "photos": r, "suggestion": None})
-    # number by date taken, so bursts sit in place on the page, the sheets and in export names
-    ordered = sorted(out + bursts, key=lambda s: min((times[n] for n in s["photos"] if times[n]), default=datetime.max))
-    for i, st in enumerate(ordered):
-        st["id"] = i
-    (WORK / "stacks.json").write_text(json.dumps(ordered, indent=2))
-    print(f"bursts: {len(bursts)} burst stacks ({sum(len(b['photos']) for b in bursts)} photos) from {len(stacks)} stacks")
-    rank_cmd()  # suggestions for changed stacks
 
 
 def fill_places(places):
@@ -915,10 +791,10 @@ def name_cmd():
 
 def merge_solos(stacks, times, max_gap=timedelta(minutes=15)):
     """Move each one-photo stack into the group at the same place that is nearest in time, if within max_gap.
-    Bursts take none. Targets are chosen among the original groups, so merges never chain.
+    Targets are chosen among the original groups, so merges never chain.
     Returns (stacks numbered by date, moved photo stems)."""
     groups = [(s, [times[n] for n in s["photos"] if times[n]]) for s in stacks
-              if len(s["photos"]) > 1 and not s.get("burst")]
+              if len(s["photos"]) > 1]
     moved, out = [], []
     for s in stacks:
         t = times[s["photos"][0]] if len(s["photos"]) == 1 else None
@@ -1234,12 +1110,10 @@ def run_cmd():
     stacks_file = WORK / "stacks.json"
     if stacks_file.exists():
         print("run: keeping the existing stacks (delete stacks.json to rebuild them)")
-        faces_cmd()
     else:
         try:
             episodes_cmd()
-            faces_cmd()
-            bursts_cmd()  # also ranks
+            rank_cmd()
             name_cmd()
             merge_cmd()  # needs the place names
         except BaseException:
@@ -1255,8 +1129,8 @@ def run_cmd():
 
 
 COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "extras": extra_thumbnails, "features": features_cmd, "episodes": episodes_cmd,
-            "rank": rank_cmd, "review": review_cmd, "faces": faces_cmd,
-            "bursts": bursts_cmd, "fixdates": fixdates_cmd, "name": name_cmd, "merge": merge_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
+            "rank": rank_cmd, "review": review_cmd, 
+            "fixdates": fixdates_cmd, "name": name_cmd, "merge": merge_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
 
 
 def main():

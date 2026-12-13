@@ -1,6 +1,6 @@
 # Handoff — Photo Cull
 
-**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (not merged or pushed) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 37 passing
+**Updated:** 2026-12-13 · **Branch:** `places-and-thumbnails` (not merged or pushed) · **Remote:** https://github.com/isramv74/Cull (public) · **Tests:** 33 passing
 
 ## State
 
@@ -26,7 +26,6 @@ Then follow `skills/photo-cull/SKILL.md` (clock check, labels, review, export) o
 
 ## Open
 
-- **Faces** are found in few photos (Haar cascades), so most have no expression rating.
 - **Skill** is written but not installed or tried with an agent: `ln -s <repo>/skills/photo-cull ~/.claude/skills/photo-cull`.
 - **Clock correction** handles whole hours and one offset per file type. Sony private data fields were not checked.
 - **Not clicked in a real browser:** copy selected, double-click to open, clear all, select suggested.

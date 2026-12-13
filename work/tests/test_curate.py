@@ -17,16 +17,15 @@ def test_dhash_identical_images_distance_zero():
     assert hash_distance(h, h) == 0
 
 
-def test_thumbnails_keep_shape_and_come_from_the_analysis_copy(tmp_path, monkeypatch):
+def test_thumbnails_keep_shape(tmp_path, monkeypatch):
     import curate
     src = tmp_path / "src"
     src.mkdir()
     Image.new("RGB", (400, 200), "red").save(src / "a.JPG")
-    for name, path in (("SRC", src), ("THUMBS", tmp_path / "thumbs"), ("ANALYSIS", tmp_path / "analysis")):
+    for name, path in (("SRC", src), ("THUMBS", tmp_path / "thumbs")):
         monkeypatch.setattr(curate, name, path)
     curate.thumbnails()
     assert Image.open(tmp_path / "thumbs" / "a.jpg").size == (160, 80)
-    assert Image.open(tmp_path / "analysis" / "a.jpg").size == (1600, 800)
 
 
 def test_dhash_different_images_distance_positive():
@@ -85,33 +84,6 @@ def test_score_prefers_sharper_well_exposed():
     assert scores["sharp"] > scores["soft"]
 
 
-def test_bursts_groups_close_similar_shots_only():
-    from curate import find_bursts
-    t0 = datetime(2026, 10, 19, 10, 0, 0)
-    items = [
-        ("a", t0, 0b1010),
-        ("b", t0 + timedelta(seconds=1), 0b1010),                        # burst with a
-        ("c", t0 + timedelta(seconds=2), (1 << 40) - 1),                 # same time, different scene: breaks run
-        ("d", t0 + timedelta(seconds=20), 0b1010),                       # too far in time
-        ("e", t0 + timedelta(seconds=21), 0b1010),
-        ("f", t0 + timedelta(seconds=22), 0b1010),
-    ]
-    assert find_bursts(items) == [["a", "b"], ["d", "e", "f"]]
-
-
-def test_main_subject_rules():
-    from curate import main_subject
-    w = h = 1000
-    big_centre = (450, 400, 200, 200)     # 20% wide, centred
-    assert main_subject([big_centre], w, h)[0] == big_centre
-    assert main_subject([(450, 400, 50, 50)], w, h)[0] is None           # 5% wide: background person
-    assert main_subject([(50, 400, 200, 200)], w, h)[0] is None          # big but at the edge
-    assert main_subject([big_centre, (100, 100, 200, 200), (700, 700, 200, 200)], w, h)[0] is None  # crowd
-    assert main_subject([(450, 400, 200, 200), (100, 100, 180, 180)], w, h)[0] is None  # 1.1x: similar people, no main
-    big_two = (450, 400, 240, 240)
-    assert main_subject([big_two, (100, 100, 120, 120)], w, h)[0] == big_two  # 2x: clear main
-
-
 def test_quality_levels_ascend_with_sharpness_and_saturation():
     from curate import quality_levels
     names = list("abcde")
@@ -137,23 +109,6 @@ def test_slug_is_ascii_and_dashed():
     assert slug("Göreme") == "goreme"
     assert slug("Eminoenue") == "eminoenue"
     assert slug("Sao Paulo") == "sao-paulo"
-
-
-def test_smile_level_no_smile_is_zero():
-    from curate import smile_level
-    import numpy as np
-
-    class NoSmile:
-        def detectMultiScale(self, *a, **k):
-            return []
-
-    class Smile:
-        def detectMultiScale(self, roi, scale, min_neighbors, **k):
-            return [] if min_neighbors > 10 else [(0, 0, 1, 1)]  # matches only at loose thresholds
-
-    roi = np.zeros((10, 40), dtype=np.uint8)
-    assert smile_level(roi, 40, NoSmile()) == 0
-    assert smile_level(roi, 40, Smile()) == 3
 
 
 def test_export_rejects_unknown_stack_id():
@@ -222,7 +177,7 @@ def test_merge_solos_joins_the_nearest_group_at_the_same_place():
     times = {"a": at(0), "b": at(1), "s": at(5), "far": at(60), "other": at(2), "c": at(100), "d": at(101)}
     stack = lambda ph, place="P", **k: {"id": 0, "label": "x", "place": place, "photos": ph, **k}
     out, moved = merge_solos([stack(["a", "b"]), stack(["other"], "Q"), stack(["s"]), stack(["far"]),
-                              stack(["c", "d"], burst=True)], times)
+                              stack(["c", "d"])], times)
     assert moved == ["s"]
     assert [s["photos"] for s in out] == [["a", "b", "s"], ["other"], ["far"], ["c", "d"]]
     assert [s["id"] for s in out] == [0, 1, 2, 3]
@@ -350,10 +305,10 @@ def test_labels_follow_photos_and_are_safe_for_file_names(tmp_path, monkeypatch)
     monkeypatch.setattr(curate, "WORK", tmp_path)
     (tmp_path / "stacks.json").write_text(json.dumps([
         {"id": 0, "label": "goereme", "place": "Goereme", "scene": "", "photos": ["a", "b"]},
-        {"id": 1, "label": "goereme", "place": "Goereme", "scene": "", "burst": True, "photos": ["c"]},
+        {"id": 1, "label": "goereme", "place": "Goereme", "scene": "", "photos": ["c"]},
     ]))
     assert curate.set_label("0", "b", "../Hot Air/Balloon") == "goereme-hot-air-balloon"
-    assert curate.set_label(1, "c", "rocks") == "goereme-rocks"  # burst stacks are named like any other
+    assert curate.set_label(1, "c", "rocks") == "goereme-rocks"
     for stack, stem, word in (("0", "c", "x"), ("9", "a", "x"), ("0", "a", "///")):
         with pytest.raises(ValueError):
             curate.set_label(stack, stem, word)
@@ -514,24 +469,3 @@ def test_fixdates_plans_first_then_patches_logs_and_undoes(tmp_path, monkeypatch
     curate.fixdates_cmd(undo=True)
     assert raw.read_bytes() == before and not (out / "datefix.jsonl").exists()
     assert abs(raw.stat().st_birthtime - 10**9) < 2  # Created date put back too
-
-
-def test_bursts_keep_stacks_numbered_by_date_taken(tmp_path, monkeypatch):
-    import json
-    import curate
-
-    t0 = datetime(2000, 1, 15, 11, 0)
-    taken = {"a": t0, "b": t0 + timedelta(seconds=1), "c": t0 + timedelta(minutes=5), "d": t0 + timedelta(hours=2)}
-    (tmp_path / "stacks.json").write_text(json.dumps([
-        {"id": 0, "label": "x", "photos": ["a", "b", "c"], "suggestion": None},
-        {"id": 1, "label": "y", "photos": ["d"], "suggestion": None},
-    ]))
-    (tmp_path / "features.json").write_text(json.dumps({n: {"hash": 0} for n in taken}))
-    (tmp_path / "faces.json").write_text(json.dumps({n: {"central": n in "ab"} for n in taken}))
-    monkeypatch.setattr(curate, "WORK", tmp_path)
-    monkeypatch.setattr(curate, "find_photos", lambda: [tmp_path / f"{n}.JPG" for n in taken])
-    monkeypatch.setattr(curate, "capture_times", lambda names, paths: taken)
-    monkeypatch.setattr(curate, "rank_cmd", lambda: None)
-    curate.bursts_cmd()
-    stacks = json.loads((tmp_path / "stacks.json").read_text())
-    assert [(s["id"], s["photos"]) for s in stacks] == [(0, ["a", "b"]), (1, ["c"]), (2, ["d"])]
