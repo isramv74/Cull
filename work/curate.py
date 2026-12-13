@@ -660,42 +660,6 @@ def review_cmd():
     print(f"review: {len(stacks)} stacks ({len(normal)} normal, {len(solo)} solo), sorted chronologically")
 
 
-def posing_cmd():
-    posing = set(json.loads((WORK / "posing.json").read_text()))
-    stacks = json.loads((WORK / "stacks.json").read_text())
-    paths = {p.stem: p for p in find_photos()}
-
-    new_stacks = []
-    posing_items = []  # (name, dt, lat, lon, original_label)
-    for stack in stacks:
-        kept = []
-        for name in stack["photos"]:
-            if name in posing:
-                p = paths[name]
-                dt = capture_times([name], paths)[name]
-                lat, lon = _gps(p)
-                posing_items.append((name, dt, lat, lon, stack["label"]))
-            else:
-                kept.append(name)
-        if kept:
-            new_stacks.append({"id": 0, "label": stack["label"], "photos": kept, "suggestion": None})
-
-    posing_items.sort(key=lambda x: x[1])
-    eps = episode_stacks([(n, dt, lat, lon) for n, dt, lat, lon, _ in posing_items],
-                        gap_minutes=15, radius_m=100)
-    for eps_photos in eps:
-        names = [n for n, _, _, _ in eps_photos]
-        orig = [next(o for n, _, _, _, o in posing_items if n == name) for name in names]
-        label = Counter(orig).most_common(1)[0][0] + "-posing"
-        new_stacks.append({"id": 0, "label": label, "photos": names, "suggestion": None})
-
-    for i, st in enumerate(new_stacks):
-        st["id"] = i
-    (WORK / "stacks.json").write_text(json.dumps(new_stacks, indent=2))
-    posing_n = sum(len(s["photos"]) for s in new_stacks if s["label"].endswith("-posing"))
-    print(f"stacks: {len(new_stacks)} ({posing_n} posing photos in {sum(1 for s in new_stacks if s['label'].endswith('-posing'))} posing stacks)")
-
-
 def validate_picks(picks, stacks):
     """picks: {"<stack id>": ["<photo stem>", ...]}; stacks: stacks.json list. Raises ValueError on any mismatch."""
     by_id = {str(s["id"]): set(s["photos"]) for s in stacks}
@@ -853,7 +817,7 @@ def find_bursts(items, gap_s=3, max_dist=0.25):
 
 
 def bursts_cmd():
-    """Moves bursts of central-subject photos (not posing) into their own stacks, flagged "burst" (not in the name)."""
+    """Moves bursts of central-subject photos into their own stacks, flagged "burst" (not in the name)."""
     stacks = json.loads((WORK / "stacks.json").read_text())
     features = json.loads((WORK / "features.json").read_text())
     faces = json.loads((WORK / "faces.json").read_text())
@@ -863,7 +827,7 @@ def bursts_cmd():
 
     out, bursts = [], []
     for s in stacks:
-        if s.get("burst") or s["label"].endswith("-posing") or len(s["photos"]) < 2:  # re-runs leave these alone
+        if s.get("burst") or len(s["photos"]) < 2:  # re-runs leave these alone
             out.append(s)
             continue
         items = sorted(((n, times[n], features[n]["hash"]) for n in s["photos"]
@@ -951,10 +915,10 @@ def name_cmd():
 
 def merge_solos(stacks, times, max_gap=timedelta(minutes=15)):
     """Move each one-photo stack into the group at the same place that is nearest in time, if within max_gap.
-    Bursts and posing stacks take none. Targets are chosen among the original groups, so merges never chain.
+    Bursts take none. Targets are chosen among the original groups, so merges never chain.
     Returns (stacks numbered by date, moved photo stems)."""
     groups = [(s, [times[n] for n in s["photos"] if times[n]]) for s in stacks
-              if len(s["photos"]) > 1 and not s.get("burst") and not s["label"].endswith("posing")]
+              if len(s["photos"]) > 1 and not s.get("burst")]
     moved, out = [], []
     for s in stacks:
         t = times[s["photos"][0]] if len(s["photos"]) == 1 else None
@@ -993,14 +957,11 @@ def read_json(path, default):
 
 def apply_labels(stacks, labels):
     """labels {photo stem: scene word}. A label follows its photo, so renumbering stacks does not move it.
-    Updates scene and label of every stack holding a labelled photo; the -posing marker is kept."""
+    Updates scene and label of every stack holding a labelled photo."""
     for st in stacks:
         word = next((labels[n] for n in st["photos"] if n in labels), None)
         if not word:
             continue
-        old = st.get("scene") or st["label"]
-        if old.endswith("posing") and not word.endswith("posing"):
-            word = f"{word}-posing"
         st["scene"] = word
         st["label"] = "-".join(x for x in (slug(st.get("place") or ""), word) if x)
 
@@ -1294,7 +1255,7 @@ def run_cmd():
 
 
 COMMANDS = {"run": run_cmd, "thumbnails": thumbnails, "extras": extra_thumbnails, "features": features_cmd, "episodes": episodes_cmd,
-            "rank": rank_cmd, "review": review_cmd, "posing": posing_cmd, "faces": faces_cmd,
+            "rank": rank_cmd, "review": review_cmd, "faces": faces_cmd,
             "bursts": bursts_cmd, "fixdates": fixdates_cmd, "name": name_cmd, "merge": merge_cmd, "sheets": sheets_cmd, "label": label_cmd, "export": export_cmd, "serve": serve_cmd}
 
 

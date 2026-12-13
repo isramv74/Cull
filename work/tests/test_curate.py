@@ -85,30 +85,6 @@ def test_score_prefers_sharper_well_exposed():
     assert scores["sharp"] > scores["soft"]
 
 
-def test_posing_split_removes_posing_photos(tmp_path, monkeypatch):
-    import json
-    from datetime import datetime
-    import curate
-
-    monkeypatch.setattr(curate, "WORK", tmp_path)
-    monkeypatch.setattr(curate, "find_photos", lambda: [tmp_path / "a", tmp_path / "b", tmp_path / "c"])
-    monkeypatch.setattr(curate, "_creation", lambda p: datetime(2026, 10, 19, 10, 0))
-    monkeypatch.setattr(curate, "_gps", lambda p: (38.0, 34.0))
-
-    (tmp_path / "posing.json").write_text(json.dumps(["a", "b"]))
-    (tmp_path / "stacks.json").write_text(json.dumps([
-        {"id": 0, "label": "x", "photos": ["a", "c"], "suggestion": None},
-        {"id": 1, "label": "y", "photos": ["b"], "suggestion": None},
-    ]))
-    curate.posing_cmd()
-    stacks = json.loads((tmp_path / "stacks.json").read_text())
-    labels = {s["label"] for s in stacks}
-    pos = next(s for s in stacks if s["label"].endswith("-posing"))
-    assert sorted(pos["photos"]) == ["a", "b"]
-    assert "y" not in labels  # emptied stack dropped
-    assert stacks[0]["photos"] == ["c"]
-
-
 def test_bursts_groups_close_similar_shots_only():
     from curate import find_bursts
     t0 = datetime(2026, 10, 19, 10, 0, 0)
