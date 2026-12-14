@@ -8,13 +8,6 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from curate import dhash, hash_distance
-
-
-def test_dhash_identical_images_distance_zero():
-    img = Image.new("RGB", (64, 64), (120, 60, 30))
-    h = dhash(img)
-    assert hash_distance(h, h) == 0
 
 
 def test_thumbnails_keep_shape(tmp_path, monkeypatch):
@@ -26,18 +19,6 @@ def test_thumbnails_keep_shape(tmp_path, monkeypatch):
         monkeypatch.setattr(curate, name, path)
     curate.thumbnails()
     assert Image.open(tmp_path / "thumbs" / "a.jpg").size == (160, 80)
-
-
-def test_dhash_different_images_distance_positive():
-    a = Image.new("RGB", (64, 64), (200, 200, 200))
-    for x in range(32):
-        for y in range(64):
-            a.putpixel((x, y), (10, 10, 10))
-    b = Image.new("RGB", (64, 64), (10, 10, 10))
-    for x in range(64):
-        for y in range(32, 64):
-            b.putpixel((x, y), (200, 200, 200))
-    assert hash_distance(dhash(a), dhash(b)) > 0
 
 
 def test_episodes_splits_on_time_gap():
@@ -233,12 +214,27 @@ def test_rank_levels_worst_tenth_is_zero():
     assert sorted(set(lv.values())) == [0, 1, 2, 3, 4, 5]
 
 
-def test_suggest_many_one_per_group_extra_for_big_group():
+def test_suggest_many_caps_per_eight_and_adds_the_best_happy_of_each_look():
     from curate import suggest_many
-    # a0..a11 look alike (hash 0), b0 is different (all bits set)
-    scores = {f"a{i}": i for i in range(12)} | {"b0": 0.1}
-    hashes = {f"a{i}": 0 for i in range(12)} | {"b0": (1 << 64) - 1}
-    assert suggest_many(scores, hashes) == ["a11", "a10", "b0"]  # ceil(12/10)=2 from the big group, 1 from b0
+    scores = {f"a{i}": i for i in range(17)}  # 17 photos: at most 3 ordinary suggestions
+    twins = {"a16", "a15", "a14"}
+    far = lambda a, b: 0.1 if {a, b} <= twins else 1.0
+    assert suggest_many(scores, distance=far) == ["a16", "a13", "a12"]
+    assert suggest_many(scores, {"a2", "a5"}, far) == ["a5", "a2", "a16", "a13", "a12"]  # both look different: both, on top of the 3
+    assert suggest_many(scores, {"a14", "a15"}, far) == ["a15", "a13", "a12", "a11"]  # same look: the best one only
+    assert suggest_many(scores, {"a16"}, far) == ["a16", "a13", "a12", "a11"]
+    assert suggest_many({f"a{i}": i for i in range(8)}, distance=far) == ["a7"]  # 8 or fewer: one
+    assert suggest_many(scores, {"a0"}, lambda a, b: 0.0) == ["a0"]  # all alike: only the happy one
+
+
+def test_look_distance_is_zero_for_the_same_picture(tmp_path, monkeypatch):
+    import curate
+    monkeypatch.setattr(curate, "THUMBS", tmp_path)
+    noise = np.random.default_rng(0).integers(0, 255, (120, 160, 3), dtype=np.uint8)
+    for name, img in (("a", Image.fromarray(noise)), ("b", Image.fromarray(noise)), ("c", Image.new("RGB", (160, 120), "red"))):
+        img.save(tmp_path / f"{name}.jpg")
+    assert curate.look_distance("a", "b") == 0
+    assert curate.look_distance("a", "c") > curate.SIMILAR
 
 
 def test_review_page_cells_carry_stack_ids_and_suggested_start_picked(tmp_path, monkeypatch):

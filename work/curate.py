@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import threading
+from functools import lru_cache
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -167,21 +168,6 @@ def thumbnails():
     print(f"thumbnails: {len(todo)} created, {len(photos) - len(todo)} already present, {len(photos)} total")
 
 
-def dhash(img):
-    g = img.convert("L").resize((9, 8))
-    arr = np.array(g, dtype=float)
-    bits = 0
-    for y in range(8):
-        for x in range(8):
-            if arr[y, x + 1] > arr[y, x]:
-                bits |= 1 << (y * 8 + x)
-    return bits
-
-
-def hash_distance(a, b):
-    return bin(a ^ b).count("1") / 64
-
-
 def features_for(img):
     rgb = np.array(img.convert("RGB"), dtype=float)
     gray = np.array(img.convert("L"), dtype=float)
@@ -197,7 +183,6 @@ def features_for(img):
     hist = np.bincount((hi * 6 + si * 2 + vi).ravel(), minlength=36).astype(float)
     hist /= hist.sum()
     return {
-        "hash": dhash(img),
         "hist": hist.tolist(),
         "rgb": (rgb.reshape(-1, 3).mean(axis=0) / 255).tolist(),
         "laplacian": float(lap.var()),
@@ -372,26 +357,52 @@ def score_stack(feats):
     return out
 
 
-SIMILAR = 0.4    # dHash distance: photos linked at or below this look alike (single linkage)
-PER_GROUP = 10   # one suggestion per look-alike group, plus one more per 10 photos in it
+SIMILAR = 0.8    # Apple Vision feature-print distance: at or below this two photos look alike
+PER_GROUP = 8    # at most one suggestion per 8 photos, rounded up; 🥹 picks come on top of that
 
 
-def suggest_many(scores, hashes):
-    """scores {name: score}, hashes {name: dHash}. Groups look-alike photos, takes the top
-    ceil(size/PER_GROUP) of each group. Returns names, best first."""
-    groups = []
-    for n in scores:
-        linked = [g for g in groups if any(hash_distance(hashes[n], hashes[m]) <= SIMILAR for m in g)]
-        for g in linked:
-            groups.remove(g)
-        groups.append([n] + [m for g in linked for m in g])
-    picks = [m for g in groups for m in sorted(g, key=scores.get, reverse=True)[:-(-len(g) // PER_GROUP)]]
-    return sorted(picks, key=scores.get, reverse=True)
+@lru_cache(maxsize=None)
+def look_vector(path):
+    """Apple Vision's description of what a picture shows (on this Mac)."""
+    import Vision
+    from Foundation import NSURL
+    handler = Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(path), None)
+    request = Vision.VNGenerateImageFeaturePrintRequest.alloc().init()
+    ok, error = handler.performRequests_error_([request], None)
+    if not ok:
+        raise RuntimeError(f"cannot compare {path}: {error}")
+    return np.frombuffer(bytes(request.results()[0].data()), dtype=np.float32)
+
+
+def look_distance(a, b):
+    # shortcut: SIMILAR was measured on this macOS; recheck it if a newer Vision model changes the distances
+    return float(np.linalg.norm(look_vector(str(THUMBS / f"{a}.jpg")) - look_vector(str(THUMBS / f"{b}.jpg"))))
+
+
+def happy_photos():
+    return {n for n, v in read_json(WORK / "smiles.json", {}).items() if v}
+
+
+def suggest_many(scores, happy=(), distance=look_distance):
+    """scores {name: score}. First the best 🥹 photo of every different look, then the best other photos up to
+    the per-group limit. Nothing that looks like one already taken is added."""
+    ranked = sorted(scores, key=scores.get, reverse=True)
+    out = []
+
+    def take(names, limit):
+        for n in names:
+            if len(out) < limit and n not in out and all(distance(n, m) > SIMILAR for m in out):
+                out.append(n)
+
+    take([n for n in ranked if n in happy], len(ranked))
+    take(ranked, len(out) + -(-len(ranked) // PER_GROUP))
+    return out
 
 
 def rank_cmd():
     features = json.loads((WORK / "features.json").read_text())
     stacks = json.loads((WORK / "stacks.json").read_text())
+    happy = happy_photos()
     for stack in stacks:
         feats = []
         for name in stack["photos"]:
@@ -399,9 +410,8 @@ def rank_cmd():
             f["name"] = name
             feats.append(f)
         scores = dict(score_stack(feats))
-        best = max(feats, key=lambda f: (scores[f["name"]], f["laplacian"]))
-        stack["suggestion"] = best["name"]
-        stack["suggestions"] = suggest_many(scores, {n: features[n]["hash"] for n in stack["photos"]})
+        stack["suggestions"] = suggest_many(scores, happy)
+        stack["suggestion"] = stack["suggestions"][0]
     (WORK / "stacks.json").write_text(json.dumps(stacks, indent=2))
     for stack in stacks:
         print(f"stack {stack['id']}: {len(stack['suggestions'])} suggested of {len(stack['photos'])} photos")
@@ -453,8 +463,7 @@ HTML_HEAD = """<!DOCTYPE html>
   .cell .ren { display: block; width: 156px; margin: 2px; font-size: 0.65em; background: #333; }
   .clr { background: #6c757d; }
   .clr:hover { background: #868e96; }
-  .stars { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
-  .rate { position: absolute; top: 28px; right: 4px; background: rgba(0,0,0,0.6); font-size: 0.7em; padding: 1px 4px; border-radius: 4px; letter-spacing: -2px; }
+  .stars, .rate, .happy { font-size: 0.7em; letter-spacing: -2px; margin-right: 6px; }  /* one row under the photo */
   .name { font-size: 0.7em; color: #aaa; margin-top: 4px; word-break: break-all; width: 160px; }
   #toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #2d6a4f; color: #fff; font-size: 1.2em; font-weight: bold; padding: 16px 28px; border-radius: 10px; box-shadow: 0 4px 20px #000a; opacity: 0; transition: opacity .3s; z-index: 20; pointer-events: none; cursor: pointer; }
   #toast.show { opacity: 1; pointer-events: auto; }
@@ -703,7 +712,7 @@ def review_cmd():
         """All one-photo stacks in one grid (chronological); suggestions come from suggest_many across them."""
         feats = [{**features[st["photos"][0]], "name": st["photos"][0]} for st in solos]
         scores = dict(score_stack(feats))
-        suggested = set(suggest_many(scores, {n: features[n]["hash"] for n in scores}))
+        suggested = set(suggest_many(scores, happy_photos()))
         def rename(st):
             word = escape(st.get("scene") or st["label"])
             return (f'<button class="ren lbl" data-stem="{escape(st["photos"][0])}" data-word="{word}" '
@@ -1211,6 +1220,7 @@ def run_cmd():
     thumbnails()
     extra_thumbnails()
     features_cmd()
+    smiles_cmd()  # before ranking: suggestions use it
     stacks_file = WORK / "stacks.json"
     if stacks_file.exists():
         print("run: keeping the existing stacks (delete stacks.json to rebuild them)")
@@ -1227,7 +1237,6 @@ def run_cmd():
     left_out = sum(p.stem not in stacked for p in find_photos())
     if left_out:
         print(f"warning: {left_out} photos are in no stack (no capture time, or added since the stacks were built)")
-    smiles_cmd()
     review_cmd()
     sheets_cmd()
     print(f"next: label the sheets (optional), then curate.py serve --out {WORK}")

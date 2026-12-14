@@ -13,6 +13,7 @@ The tool is `work/curate.py` in this repo. The repo root is two folders above th
 2. Set up once: `python3 -m venv work/.venv && work/.venv/bin/pip install -r work/requirements.txt` (Python 3.15).
 3. Build: `work/.venv/bin/python work/curate.py run --src <photos> --out <out>`. Minutes for thousands of photos. It does the following by itself; tell the user what applies:
    - Place names come from `locations.json` in the photo folder if it is there, else from GPS.
+   - 🥹 marks photos where every face found smiles with eyes open. Suggestions: the best 🥹 shot of each different look, plus one per 8 photos. Both run on the Mac; no images are sent.
    - A solo photo joins the group at the same place nearest in time, if within 15 minutes.
    - Videos and PNGs are listed at the end of the review page, unselected. Live Photo clips are left out.
 4. Camera clock: if `run` printed `clock: ... adding N h`, run `work/.venv/bin/python work/curate.py fixdates --out <out>` (plan only). Tell the user the offset, how many originals would change (dates inside the file and Finder's Created date) and the example, and ask. Only after a yes, run it again with `--apply`. Report the log, `<out>/datefix.jsonl`; `--undo` restores the files. No `clock:` line means nothing to fix.

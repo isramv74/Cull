@@ -5,7 +5,8 @@ lets you pick in a browser page, and copies your picked originals into one folde
 
 - Stacks by capture time and GPS; a solo photo joins a nearby group at the same place.
 - Place names from `locations.json` in the photo folder, or looked up offline from GPS.
-- Ratings for sharpness and exposure/colour.
+- Ratings for sharpness and exposure/colour, and 🥹 when everyone found in a photo is smiling with eyes open (Apple Core Image).
+- Suggestions: the best 🥹 shot of each different look, plus one more per 8 photos; near-identical shots are skipped (Apple Vision).
 - Scene labels from contact sheets (for an AI model or you to fill in), and renaming on the page.
 - Review page with stack navigation; selections survive a reload, and you can export from the page.
 - Videos and PNGs are listed at the end; videos show their length, place and time.
